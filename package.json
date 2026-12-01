@@ -9,9 +9,14 @@
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@types/animejs": "^3.1.13",
+    "@types/d3": "^7.4.3",
     "vite": "^8.2.2"
   },
   "dependencies": {
+    "animejs": "^4.5.0",
+    "d3": "^7.9.2",
+    "gsap": "^3.15.1",
     "maplibre-gl": "^6.9.0"
   }
 }
