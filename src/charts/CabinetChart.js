@@ -2,6 +2,9 @@ import * as d3 from "d3";
 import { NATURE_ORDER } from "../constants.js";
 import { getGridSpan } from "../utils.js";
 
+// Direct scale knob for all herb squares across all 4 frames (0.7 = 30% smaller)
+const SQUARE_SCALE = 0.7;
+
 export class CabinetChart {
   constructor() {
     this.width = 0;
@@ -24,7 +27,7 @@ export class CabinetChart {
         return na - nb || b.value - a.value || d3.ascending(a.data.englat, b.data.englat);
       });
 
-    d3.treemap().size([width, maxViewportH]).tile(this._createSquareTile(3))(root);
+    d3.treemap().size([width, maxViewportH]).tile(this._createSquareTile(2.5))(root);
 
     this.height = root.packedHeight || maxViewportH;
     this.leaves = root.leaves();
@@ -39,10 +42,10 @@ export class CabinetChart {
   }
 
   getHerbBox(englat) {
-    return this.boxByKey.get(englat) || { x0: 0, y0: 0, side: 20 };
+    return this.boxByKey.get(englat) || { x0: 0, y0: 0, side: 12 };
   }
 
-  _createSquareTile(gap = 3) {
+  _createSquareTile(gap = 2.5) {
     return function baiziguiSquareTile(parent, x0, y0, x1) {
       const children = parent.children;
       if (!children?.length) return;
@@ -55,8 +58,9 @@ export class CabinetChart {
       const spans = children.map((c) => getGridSpan(c.value, minVal, maxVal, maxSpan));
       const totalCells = d3.sum(spans, (k) => k * k);
 
-      const minCols = innerWidth < 520 ? Math.max(maxSpan * 2, 8) : Math.max(maxSpan * 3, 12);
-      const maxCols = innerWidth < 520 ? 16 : 28;
+      // Base column grid before applying SQUARE_SCALE
+      const minCols = innerWidth < 520 ? Math.max(maxSpan * 2, 10) : Math.max(maxSpan * 3, 15);
+      const maxCols = innerWidth < 520 ? 20 : 32;
 
       const packForCols = (cols) => {
         const grid = [];
@@ -103,7 +107,7 @@ export class CabinetChart {
         }
 
         const wastedCells = cols * maxRow - totalCells;
-        const aspectPenalty = Math.abs(maxRow / cols - 0.72) * cols * 0.35;
+        const aspectPenalty = Math.abs(maxRow / cols - 0.62) * cols * 0.35;
         return { cols, maxRow, placements, score: wastedCells + aspectPenalty };
       };
 
@@ -114,12 +118,18 @@ export class CabinetChart {
       }
 
       const { cols, maxRow, placements } = best;
-      const cell = (innerWidth + gap) / cols;
+
+      // Directly scale cell size by SQUARE_SCALE (0.7) and center cabinet horizontally
+      const unscaledCell = (innerWidth + gap) / cols;
+      const cell = unscaledCell * SQUARE_SCALE;
+      const scaledGap = gap * SQUARE_SCALE;
+      const packedWidth = Math.max(0, cols * cell - scaledGap);
+      const offsetX = x0 + (innerWidth - packedWidth) * 0.5;
 
       children.forEach((child, i) => {
         const { r, c, k } = placements[i];
-        const side = k * cell - gap;
-        child.x0 = x0 + c * cell;
+        const side = Math.max(5, k * cell - scaledGap);
+        child.x0 = offsetX + c * cell;
         child.y0 = y0 + r * cell;
         child.x1 = child.x0 + side;
         child.y1 = child.y0 + side;
@@ -129,7 +139,7 @@ export class CabinetChart {
         child.cabSide = side;
       });
 
-      parent.packedHeight = Math.max(0, maxRow * cell - gap);
+      parent.packedHeight = Math.max(0, maxRow * cell - scaledGap);
     };
   }
 }

@@ -1,6 +1,6 @@
 import * as d3 from "d3";
 import { URLS, SEASON_MAP, GROUP_MAP } from "./constants.js";
-import { splitCommaList, resolveAssetUrl, parseFormulaValue } from "./utils.js";
+import { splitCommaList, normalizeFlavor, resolveAssetUrl, parseFormulaValue } from "./utils.js";
 
 export async function loadGraphDataset(url) {
   try {
@@ -15,6 +15,18 @@ export async function loadGraphDataset(url) {
     console.error("[data_fetch] Error loading or processing CSV:", error);
     return null;
   }
+}
+
+function parseNormalizedFlavors(rawFlavorStr) {
+  const rawItems = splitCommaList(rawFlavorStr);
+  const unique = [];
+  for (const item of rawItems) {
+    const norm = normalizeFlavor(item);
+    if (norm && !unique.includes(norm)) {
+      unique.push(norm);
+    }
+  }
+  return unique;
 }
 
 function parseMultiTableCSV(csvText) {
@@ -54,7 +66,7 @@ function parseMultiTableCSV(csvText) {
         herb_img: cols[16] || "",
         nature: cols[17] || "",
         meridian_affinity: splitCommaList(cols[18]),
-        flavor: splitCommaList(cols[19]),
+        flavor: parseNormalizedFlavors(cols[19]),
         englat: cols[20] || "",
       });
     }
@@ -123,9 +135,15 @@ function extractGraphData(nestedJSON) {
       if (!englat) return;
 
       const resolvedHerbImg = resolveAssetUrl(h.herb_img, URLS.herbRoot, URLS.defaultHerb);
-      const flavors = Array.isArray(h.flavor)
-        ? h.flavor.map((f) => String(f || "").trim().toLowerCase()).filter(Boolean)
-        : [];
+
+      const flavors = [];
+      if (Array.isArray(h.flavor)) {
+        for (const f of h.flavor) {
+          const norm = normalizeFlavor(f);
+          if (norm && !flavors.includes(norm)) flavors.push(norm);
+        }
+      }
+
       const nature = String(h.nature || "neutral").trim().toLowerCase();
 
       if (!herbMap.has(englat)) {
@@ -190,7 +208,8 @@ function extractGraphData(nestedJSON) {
       const endAngle = (angleCursor + arcProp) * Math.PI * 2;
       angleCursor += arcProp;
 
-      const nature = herbMap.get(it.englat)?.nature || it.nature;
+      const herbEntry = herbMap.get(it.englat);
+      const nature = herbEntry?.nature || it.nature;
       const isDefault = it.isDefault || proportion === null;
 
       links.push({
@@ -232,7 +251,7 @@ function extractGraphData(nestedJSON) {
     englat: d.englat,
     nature: d.nature,
     herbImg: d.herbImg,
-    flavors: d.flavors.slice(0, 2),
+    flavors: d.flavors,
     count: d.teaNames.size,
     teas: Array.from(d.teaNames),
   }));

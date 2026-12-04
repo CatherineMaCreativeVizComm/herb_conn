@@ -1,113 +1,173 @@
 import * as d3 from "d3";
-import {
-  URLS,
-  NATURE_CONFIG,
-  NATURE_ORDER,
-  natureColorScale,
-} from "../constants.js";
-import { clamp, lerp, sqrtNorm, bindImageFallback } from "../utils.js";
+import { URLS, NATURE_ORDER, natureColorScale } from "../constants.js";
+import { clamp, bindImageFallback } from "../utils.js";
 
-const TEA_IMG_RADIUS = 10;
+const BASE_IMG_RADIUS = 10.5;
 const DONUT_GAP = 1;
-const DONUT_THICKNESS = 9.5;
-const TEA_OUTER_RADIUS = TEA_IMG_RADIUS + DONUT_GAP + DONUT_THICKNESS;
+const BASE_DONUT_THICKNESS = 9;
+
+// Exact Nature Score weights (-5 to +3), including common dataset spelling aliases
+export const NATURE_SCORE_MAP = {
+  "strongly cold": -5,
+  "strong cold": -5,
+  "extremely cold": -5,
+  cold: -4,
+  "lightly cold": -3,
+  "slightly cold": -3,
+  "light cold": -3,
+  cool: -2,
+  "slightly cool": -1,
+  "lightly cool": -1,
+  bland: 0,
+  neutral: 0,
+  "slightly warm": 1,
+  "lightly warm": 1,
+  warm: 2,
+  "strong warm": 3,
+  "strongly warm": 3,
+  hot: 3,
+  "strongly hot": 3,
+};
+
+const SCORE_TICKS = [
+  { score: -5, label: "-5", sub: "Strongly Cold" },
+  { score: -4, label: "-4", sub: "Cold" },
+  { score: -3, label: "-3", sub: "Lightly Cold" },
+  { score: -2, label: "-2", sub: "Cool" },
+  { score: -1, label: "-1", sub: "Slightly Cool" },
+  { score: 0, label: "0", sub: "Bland / Neutral" },
+  { score: 1, label: "+1", sub: "Slightly Warm" },
+  { score: 2, label: "+2", sub: "Warm" },
+  { score: 3, label: "+3", sub: "Strong Warm" },
+];
+
+const safeNum = (val, fallback = 0) => (Number.isFinite(val) ? val : fallback);
 
 export class NetworkChart {
-  constructor({ defs, linksLayer, teasLayer, drawerLayer, onTick, onTeaHover, onTeaLeave, bindDrag }) {
+  constructor({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLeave, bindDrag }) {
     this.defs = defs;
-    this.linksLayer = linksLayer;
-    this.teasLayer = teasLayer;
-    this.drawerLayer = drawerLayer;
+    this.beeswarmLayer = beeswarmLayer;
     this.onTick = onTick;
     this.onTeaHover = onTeaHover;
     this.onTeaLeave = onTeaLeave;
     this.bindDrag = bindDrag;
 
+    this.axisGroup = beeswarmLayer.append("g").attr("class", "beeswarm-axis-group");
+    this.guideGroup = beeswarmLayer.append("g").attr("class", "beeswarm-hover-guide");
+    this.donutsGroup = beeswarmLayer.append("g").attr("class", "beeswarm-donuts-group");
+
+    this.isDraggable = true;
     this.width = 0;
     this.height = 0;
-    this.herbNodeByKey = new Map();
+    this.axisY = 0;
+    this.centerY = 0;
+    this.xScale = null;
+
     this.teaNodes = [];
-    this.links = [];
+    this.teaNodeByKey = new Map();
+    this.herbTargetByKey = new Map();
     this.sim = null;
     this.isRunning = false;
   }
 
-  build(leaves, teas, rawLinks, netWidth, netHeight, minVal, maxVal) {
+  build(leaves, teas, maxNetWidth, maxViewportHeight) {
     this.destroy();
 
-    this.width = Math.min(netWidth, window.innerWidth * 0.9);
-    this.height = Math.min(netHeight, window.innerHeight * 0.9);
+    const vw = document.documentElement.clientWidth || window.innerWidth || 800;
+    const vh = window.innerHeight || 600;
+    const candidateW = Math.min(safeNum(maxNetWidth, vw * 0.9), vw * 0.9);
+    const maxWFromVh = safeNum(maxViewportHeight, vh * 0.9) / 0.6;
 
-    this._initSimulation(leaves, teas, rawLinks, minVal, maxVal);
-    this._renderDOM();
+    this.width = Math.max(280, safeNum(Math.min(candidateW, maxWFromVh), 600));
+    this.height = this.width * (3 / 5); // Matching 5:3 stage aspect ratio
+
+    const plotLeft = Math.max(48, this.width * 0.065);
+    const plotRight = this.width - Math.max(48, this.width * 0.065);
+    this.centerY = this.height * 0.46;
+    this.axisY = this.height - 44;
+
+    this.xScale = d3.scaleLinear().domain([-5, 3]).range([plotLeft, plotRight]);
+
+    this._initSimulation(teas || [], leaves || []);
+    this._renderAxis(plotLeft, plotRight);
+    this._renderDonuts();
   }
 
+  /** Returns target coalesce box for herb squares as they fade into their connected tea donuts. */
   getHerbBox(englat) {
-    const n = this.herbNodeByKey.get(englat);
-    return n ? { x0: n.x - n.side * 0.5, y0: n.y - n.side * 0.5, side: n.side } : null;
+    return this.herbTargetByKey.get(englat) || null;
   }
 
-  getDragNode(englat) {
-    return this.herbNodeByKey.get(englat) || null;
+  getTeaPos(teaName) {
+    const n = this.teaNodeByKey.get(teaName);
+    if (!n) return null;
+    return {
+      x: safeNum(n.x, this.width * 0.5),
+      y: safeNum(n.y, this.centerY),
+      r: n.r,
+    };
+  }
+
+  getTeaScore(teaName) {
+    const n = this.teaNodeByKey.get(teaName);
+    return n ? n.natureScore : null;
   }
 
   setVisibility(opacity, interactive) {
-    this.linksLayer.style("opacity", opacity);
-    this.teasLayer.style("opacity", opacity).style("pointer-events", interactive ? "auto" : "none");
+    this.beeswarmLayer
+      .style("opacity", safeNum(opacity, 0))
+      .style("pointer-events", interactive ? "auto" : "none");
+    if (opacity < 0.2) this.clearHighlight();
   }
 
-  syncPositions(curHerbCenters) {
-    this.teasLayer
-      .selectAll("g.tea-node")
-      .attr("transform", (d) => `translate(${d.x}, ${d.y})`);
+  syncPositions(curTeaCenters) {
+    const fallbackX = safeNum(this.width * 0.5, 0);
+    const fallbackY = safeNum(this.centerY, 0);
 
-    this.linksLayer.selectAll("line.tea-herb-link").each(function (l) {
-      const hc = curHerbCenters.get(l.englat);
-      if (hc) {
-        d3.select(this)
-          .attr("x1", l.source.x)
-          .attr("y1", l.source.y)
-          .attr("x2", hc.cx)
-          .attr("y2", hc.cy);
-      }
+    this.donutsGroup.selectAll("g.beeswarm-tea-node").attr("transform", (d) => {
+      const tc = curTeaCenters?.get(d.key);
+      const tx = safeNum(tc?.x, safeNum(d.x, fallbackX));
+      const ty = safeNum(tc?.y, safeNum(d.y, fallbackY));
+      return `translate(${tx}, ${ty})`;
     });
   }
 
-  highlightByHerb(herbData) {
-    const connectedTeas = new Set(herbData.teas);
-    this.linksLayer
-      .selectAll(".tea-herb-link")
-      .classed("is-active", (l) => l.englat === herbData.englat)
-      .classed("is-dimmed", (l) => l.englat !== herbData.englat);
-    this.drawerLayer
-      .selectAll(".herb-drawer")
-      .classed("is-dimmed", (h) => h.data.englat !== herbData.englat);
-    this.teasLayer
-      .selectAll(".tea-node")
-      .classed("is-dimmed", (t) => !connectedTeas.has(t.key));
-  }
-
   highlightByTea(teaNode) {
-    const connectedHerbs = new Set(teaNode.teaData.formula.map((f) => f.englat));
-    this.linksLayer
-      .selectAll(".tea-herb-link")
-      .classed("is-active", (l) => l.teaName === teaNode.key)
-      .classed("is-dimmed", (l) => l.teaName !== teaNode.key);
-    this.drawerLayer
-      .selectAll(".herb-drawer")
-      .classed("is-dimmed", (h) => !connectedHerbs.has(h.data.englat));
-    this.teasLayer
-      .selectAll(".tea-node")
-      .classed("is-dimmed", (t) => t.key !== teaNode.key);
+    const target = this.teaNodeByKey.get(teaNode.key) || teaNode;
+    this.donutsGroup
+      .selectAll("g.beeswarm-tea-node")
+      .classed("is-dimmed", (t) => t.key !== target.key)
+      .classed("is-active", (t) => t.key === target.key);
+
+    this.guideGroup.selectAll("*").remove();
+    if (target && this.xScale && Number.isFinite(target.natureScore)) {
+      const scoreX = this.xScale(target.natureScore);
+      this.guideGroup
+        .append("line")
+        .attr("class", "beeswarm-drop-line")
+        .attr("x1", target.x)
+        .attr("y1", target.y + target.r + 2)
+        .attr("x2", scoreX)
+        .attr("y2", this.axisY);
+
+      this.guideGroup
+        .append("circle")
+        .attr("class", "beeswarm-drop-dot")
+        .attr("cx", scoreX)
+        .attr("cy", this.axisY)
+        .attr("r", 3.5);
+    }
   }
 
   clearHighlight() {
-    this.linksLayer.selectAll(".tea-herb-link").classed("is-dimmed", false).classed("is-active", false);
-    this.drawerLayer.selectAll(".herb-drawer").classed("is-dimmed", false);
-    this.teasLayer.selectAll(".tea-node").classed("is-dimmed", false);
+    this.donutsGroup
+      .selectAll("g.beeswarm-tea-node")
+      .classed("is-dimmed", false)
+      .classed("is-active", false);
+    this.guideGroup.selectAll("*").remove();
   }
 
-  wake(alpha = 0.14) {
+  wake(alpha = 0.12) {
     if (this.isRunning || !this.sim) return;
     this.isRunning = true;
     this.sim.alpha(Math.max(this.sim.alpha(), alpha)).restart();
@@ -119,7 +179,7 @@ export class NetworkChart {
     this.sim.alphaTarget(0).stop();
   }
 
-  reheat(target = 0.14) {
+  reheat(target = 0.16) {
     if (!this.sim) return;
     this.isRunning = true;
     this.sim.alphaTarget(target).restart();
@@ -138,259 +198,195 @@ export class NetworkChart {
   // Internal Builders
   // --------------------------------------------------------------------------
 
-  /** Nature of the herb taking the largest share in a tea's formula. */
-  _getDominantNature(tea) {
-    if (!tea.formula?.length) return "neutral";
-    let best = tea.formula[0];
-    for (const item of tea.formula) {
-      if ((item.arcProp || 0) > (best.arcProp || 0)) {
-        best = item;
-      }
+  /** Weighted proportion sum across a tea's formula using NATURE_SCORE_MAP (-5 to +3). */
+  _computeNatureScore(tea) {
+    if (!tea?.formula?.length) return 0;
+
+    const measuredSum = d3.sum(tea.formula, (f) =>
+      !f.isDefault && Number.isFinite(f.proportion) ? f.proportion : 0
+    );
+    const useMeasured = measuredSum > 0;
+
+    let weightedSum = 0;
+    let totalWeight = 0;
+
+    for (const f of tea.formula) {
+      const w = useMeasured
+        ? !f.isDefault && Number.isFinite(f.proportion)
+          ? f.proportion
+          : 0
+        : Number.isFinite(f.arcProp)
+          ? f.arcProp
+          : 1 / tea.formula.length;
+
+      if (w <= 0) continue;
+
+      const normNat = String(f.nature || "neutral").trim().toLowerCase();
+      const score = NATURE_SCORE_MAP[normNat] ?? 0;
+      weightedSum += w * score;
+      totalWeight += w;
     }
-    return best?.nature || "neutral";
+
+    return clamp(totalWeight > 0 ? weightedSum / totalWeight : 0, -5, 3);
   }
 
-  _initSimulation(leaves, teas, rawLinks, minVal, maxVal) {
-    const { width, height } = this;
-    const centerX = width * 0.5;
-    const centerY = height * 0.5;
+  _initSimulation(teas, leaves) {
+    const { width, centerY, axisY } = this;
+    const sizeScale = clamp(width / 1000, 0.78, 1.05);
+    const imgR = BASE_IMG_RADIUS * sizeScale;
+    const donutThick = BASE_DONUT_THICKNESS * sizeScale;
+    const outerR = imgR + DONUT_GAP + donutThick;
 
-    // 1. Collect & order natures from Strongly Cold -> Strongly Hot
-    const presentNatures = new Set(leaves.map((l) => l.data.nature));
-    const teaDomNature = new Map(teas.map((t) => [t.name, this._getDominantNature(t)]));
-    teaDomNature.forEach((nat) => presentNatures.add(nat));
-
-    const orderedNatures = [
-      ...NATURE_CONFIG.map((d) => d.key).filter((k) => presentNatures.has(k)),
-      ...[...presentNatures].filter((k) => !NATURE_ORDER.has(k)).sort(),
-    ];
-
-    // Weight angular sectors by how many teas + herbs belong to each nature
-    const teaCountByNat = d3.rollup(teas, (v) => v.length, (t) => teaDomNature.get(t.name));
-    const herbCountByNat = d3.rollup(leaves, (v) => v.length, (l) => l.data.nature);
-
-    const sectorWeight = (nat) =>
-      Math.max(2.5, (teaCountByNat.get(nat) || 0) * 1.8 + (herbCountByNat.get(nat) || 0) * 0.35);
-
-    const totalSectorWeight = d3.sum(orderedNatures, sectorWeight) || 1;
-    const natureSector = new Map();
-    let angleCursor = -Math.PI * 0.92;
-    const fullSweep = Math.PI * 1.92;
-
-    orderedNatures.forEach((nat) => {
-      const span = (sectorWeight(nat) / totalSectorWeight) * fullSweep;
-      natureSector.set(nat, {
-        start: angleCursor,
-        mid: angleCursor + span * 0.5,
-        span,
-      });
-      angleCursor += span;
-    });
-
-    // Elliptical max semi-axes fitting inside 90vw x 90vh
-    const maxRx = Math.max(150, width * 0.41);
-    const maxRy = Math.max(120, height * 0.37);
-
-    // 2. Group teas by dominant nature AND push teas with more herbs further outward
-    const minHerbCount = d3.min(teas, (t) => t.herbCount) || 1;
-    const maxHerbCount = d3.max(teas, (t) => t.herbCount) || 1;
-
-    const teasByNature = d3.group(teas, (t) => teaDomNature.get(t.name));
-    teasByNature.forEach((group) => {
-      group.sort((a, b) => a.herbCount - b.herbCount || d3.ascending(a.name, b.name));
-    });
-
-    const teaSlotIndex = new Map();
-    teasByNature.forEach((group) => {
-      group.forEach((t, idx) => teaSlotIndex.set(t.name, { idx, total: group.length }));
-    });
-
-    this.teaNodes = teas.map((tea) => {
-      const domNature = teaDomNature.get(tea.name);
-      const sector = natureSector.get(domNature) || { mid: 0, span: 0.4 };
-      const { idx, total } = teaSlotIndex.get(tea.name) || { idx: 0, total: 1 };
-
-      // Radial distance: fewer herbs -> inner ring (0.16), more herbs -> outer ring (0.78)
-      const countNorm =
-        maxHerbCount === minHerbCount
-          ? 0.5
-          : (tea.herbCount - minHerbCount) / (maxHerbCount - minHerbCount);
-      const radialFrac = lerp(0.16, 0.78, Math.pow(countNorm, 0.85));
-
-      // Fan teas across their nature sector angle so same-count teas don't stack on one ray
-      const fanOffset =
-        total === 1
-          ? 0
-          : (((idx * 0.618034) % 1) - 0.5) * Math.min(sector.span * 0.76, 0.75);
-      const angle = sector.mid + fanOffset;
-
-      const targetX = centerX + Math.cos(angle) * maxRx * radialFrac;
-      const targetY = centerY + Math.sin(angle) * maxRy * radialFrac;
+    this.teaNodes = teas.map((tea, idx) => {
+      const natureScore = this._computeNatureScore(tea);
+      const targetX = this.xScale(natureScore);
+      const seedOffsetY = ((idx % 5) - 2) * 8;
 
       return {
-        id: `tea:${tea.name}`,
+        id: `beeswarm-tea:${tea.name}`,
         nodeType: "tea",
         key: tea.name,
         teaData: tea,
-        dominantNature: domNature,
-        imgR: TEA_IMG_RADIUS,
-        r: TEA_OUTER_RADIUS,
-        collideR: TEA_OUTER_RADIUS + 14,
-        groupX: targetX,
-        groupY: targetY,
+        natureScore,
+        imgR,
+        r: outerR,
+        collideR: outerR + 3,
+        targetX,
+        targetY: centerY,
         x: targetX,
-        y: targetY,
+        y: centerY + seedOffsetY,
         vx: 0,
         vy: 0,
       };
     });
 
-    // 3. Seed herbs lightly around their nature sector & connected teas
-    const herbSeenIdx = new Map();
-    const herbNodes = leaves.map((leaf) => {
-      const side = lerp(12, 28, sqrtNorm(leaf.value, minVal, maxVal));
-      const nat = leaf.data.nature;
-      const sector = natureSector.get(nat) || { mid: 0, span: 0.4 };
+    this.teaNodeByKey = new Map(this.teaNodes.map((t) => [t.key, t]));
 
-      const idx = herbSeenIdx.get(nat) || 0;
-      herbSeenIdx.set(nat, idx + 1);
-      const groupTotal = Math.max(1, herbCountByNat.get(nat) || 1);
+    const minX = outerR + 12;
+    const maxX = width - outerR - 12;
+    const minY = outerR + 20;
+    const maxY = axisY - outerR - 12;
 
-      const localT = groupTotal === 1 ? 0 : idx / (groupTotal - 1) - 0.5;
-      const angle = sector.mid + localT * Math.min(sector.span * 0.82, 0.8);
-      const radialFrac = 0.42 + (idx % 4) * 0.13;
+    const boundsForce = () => {
+      for (const n of this.teaNodes) {
+        if (n.fx != null || n.fy != null) continue;
+        if (n.x < minX) n.vx += (minX - n.x) * 0.5;
+        else if (n.x > maxX) n.vx -= (n.x - maxX) * 0.5;
 
-      const hintX = centerX + Math.cos(angle) * maxRx * radialFrac;
-      const hintY = centerY + Math.sin(angle) * maxRy * radialFrac;
+        if (n.y < minY) n.vy += (minY - n.y) * 0.5;
+        else if (n.y > maxY) n.vy -= (n.y - maxY) * 0.5;
 
-      return {
-        id: `herb:${leaf.data.englat}`,
-        nodeType: "herb",
-        key: leaf.data.englat,
-        nature: nat,
-        side,
-        collideR: side * 0.68 + 7,
-        groupX: hintX,
-        groupY: hintY,
-        x: hintX,
-        y: hintY,
-        vx: 0,
-        vy: 0,
-      };
-    });
-
-    this.herbNodeByKey = new Map(herbNodes.map((h) => [h.key, h]));
-
-    const allNodes = [...this.teaNodes, ...herbNodes];
-    const nodeById = new Map(allNodes.map((n) => [n.id, n]));
-
-    this.links = rawLinks
-      .map((l) => {
-        const source = nodeById.get(`tea:${l.teaName}`);
-        const target = nodeById.get(`herb:${l.englat}`);
-        return source && target ? { ...l, source, target } : null;
-      })
-      .filter(Boolean);
-
-    const maxArcProp = d3.max(this.links, (l) => l.arcProp) || 1;
-    const lineWidthScale = d3.scaleLinear().domain([0, maxArcProp]).range([1, 8.5]);
-    this.links.forEach((l) => {
-      l.strokeWidth = l.isDefault ? 0.9 : lineWidthScale(l.arcProp);
-    });
-
-    // 4. Relaxed physics: Y-axis firmer than X-axis, teas guided to radial (nature + herbCount) targets
-    const teaCharge = -130;
-    const herbCharge = -36;
-    const totalQ = this.teaNodes.length * Math.abs(teaCharge) + herbNodes.length * Math.abs(herbCharge);
-
-    const baseGravityX = (2 * totalQ) / (maxRx * (maxRx + maxRy));
-    const baseGravityY = (2 * totalQ) / (maxRy * (maxRx + maxRy));
-    const gravityX = baseGravityX * 0.5;
-    const gravityY = Math.max(baseGravityY * 1.1, gravityX * 2.2);
-
-    const softViewportBounds = () => {
-      const cushion = 42;
-      for (const n of allNodes) {
-        if (n.fx != null) continue;
-        const pad = n.nodeType === "tea" ? n.r + 10 : n.side * 0.5 + 8;
-
-        if (n.x < pad + cushion) {
-          n.vx += ((pad + cushion - n.x) / cushion) * 0.9;
-        } else if (n.x > width - pad - cushion) {
-          n.vx -= ((n.x - (width - pad - cushion)) / cushion) * 0.9;
-        }
-
-        if (n.y < pad + cushion) {
-          n.vy += ((pad + cushion - n.y) / cushion) * 1.1;
-        } else if (n.y > height - pad - cushion) {
-          n.vy -= ((n.y - (height - pad - cushion)) / cushion) * 1.1;
-        }
-
-        n.x = clamp(n.x, pad, width - pad);
-        n.y = clamp(n.y, pad, height - pad);
+        n.x = clamp(n.x, minX, maxX);
+        n.y = clamp(n.y, minY, maxY);
       }
     };
 
+    // Classic Beeswarm physics: tight X lock to Nature Score, soft Y pack around centerline, crisp collision
     this.sim = d3
-      .forceSimulation(allNodes)
-      .velocityDecay(0.58)
+      .forceSimulation(this.teaNodes)
+      .velocityDecay(0.62)
       .alphaDecay(0.022)
-      .force(
-        "link",
-        d3
-          .forceLink(this.links)
-          .id((d) => d.id)
-          .distance((l) => (l.isDefault ? 120 : 90 - l.arcProp * 24))
-          .strength((l) => (l.isDefault ? 0.05 : 0.09 + l.arcProp * 0.15))
-      )
-      .force(
-        "charge",
-        d3.forceManyBody().strength((d) => (d.nodeType === "tea" ? teaCharge : herbCharge)).distanceMax(360)
-      )
-      // Keeps teas organized in their nature sector & inner-to-outer herb-count ring while staying soft
-      .force(
-        "natureGroupX",
-        d3.forceX((d) => d.groupX).strength((d) => (d.nodeType === "tea" ? 0.085 : 0.02))
-      )
-      .force(
-        "natureGroupY",
-        d3.forceY((d) => d.groupY).strength((d) => (d.nodeType === "tea" ? 0.11 : 0.028))
-      )
-      .force("gravityX", d3.forceX(centerX).strength(gravityX))
-      .force("gravityY", d3.forceY(centerY).strength(gravityY))
+      .force("x", d3.forceX((d) => d.targetX).strength(0.88))
+      .force("y", d3.forceY(centerY).strength(0.075))
       .force(
         "collide",
         d3
           .forceCollide()
           .radius((d) => d.collideR)
-          .strength(0.72)
-          .iterations(2)
+          .strength(0.95)
+          .iterations(4)
       )
-      .force("bounds", softViewportBounds)
+      .force("bounds", boundsForce)
       .stop();
 
-    for (let i = 0; i < 200; i++) this.sim.tick();
+    for (let i = 0; i < 240; i++) this.sim.tick();
+
+    // Compute herb coalesce targets (average settled position of connected teas) for smooth Stage 3 -> 4 fade
+    this.herbTargetByKey.clear();
+    leaves.forEach((leaf) => {
+      const key = leaf.data?.englat;
+      const connected = (leaf.data?.teas || [])
+        .map((tName) => this.teaNodeByKey.get(tName))
+        .filter(Boolean);
+
+      const cx = connected.length ? d3.mean(connected, (t) => t.x) : width * 0.5;
+      const cy = connected.length ? d3.mean(connected, (t) => t.y) : centerY;
+      const side = Math.max(4, (leaf.cabSide || 10) * 0.45);
+      this.herbTargetByKey.set(key, { x0: cx - side * 0.5, y0: cy - side * 0.5, side });
+    });
 
     this.sim.on("tick", () => {
       this.onTick?.();
     });
   }
 
-  _renderDOM() {
-    this.linksLayer
-      .selectAll("line.tea-herb-link")
-      .data(this.links, (d) => `${d.teaName}|${d.englat}`)
-      .join("line")
-      .attr("class", (d) => `tea-herb-link${d.isDefault ? " is-default" : ""}`)
-      .attr("stroke", (d) => natureColorScale(d.nature))
-      .attr("stroke-width", (d) => d.strokeWidth);
+  _renderAxis(plotLeft, plotRight) {
+    this.axisGroup.selectAll("*").remove();
 
+    // Faint centerline behind the beeswarm pod
+    this.axisGroup
+      .append("line")
+      .attr("class", "beeswarm-center-guide")
+      .attr("x1", plotLeft)
+      .attr("x2", plotRight)
+      .attr("y1", this.centerY)
+      .attr("y2", this.centerY);
+
+    // Vertical Neutral / Bland (0) reference line
+    const zeroX = this.xScale(0);
+    this.axisGroup
+      .append("line")
+      .attr("class", "beeswarm-zero-line")
+      .attr("x1", zeroX)
+      .attr("x2", zeroX)
+      .attr("y1", 24)
+      .attr("y2", this.axisY);
+
+    // Main horizontal score axis
+    this.axisGroup
+      .append("line")
+      .attr("class", "beeswarm-axis-line")
+      .attr("x1", plotLeft)
+      .attr("x2", plotRight)
+      .attr("y1", this.axisY)
+      .attr("y2", this.axisY);
+
+    const ticks = this.axisGroup
+      .selectAll("g.beeswarm-tick")
+      .data(SCORE_TICKS, (d) => d.score)
+      .join("g")
+      .attr("class", "beeswarm-tick")
+      .attr("transform", (d) => `translate(${this.xScale(d.score)}, ${this.axisY})`);
+
+    ticks
+      .append("line")
+      .attr("class", "beeswarm-tick-mark")
+      .attr("y1", -4)
+      .attr("y2", 5);
+
+    ticks
+      .append("text")
+      .attr("class", "beeswarm-tick-num")
+      .attr("text-anchor", "middle")
+      .attr("y", 17)
+      .text((d) => d.label);
+
+    ticks
+      .filter((d) => d.score === -5 || d.score === -3 || d.score === 0 || d.score === 3)
+      .append("text")
+      .attr("class", "beeswarm-tick-sub")
+      .attr("text-anchor", "middle")
+      .attr("y", 31)
+      .text((d) => d.sub);
+  }
+
+  _renderDonuts() {
     this.defs
-      .selectAll("clipPath.tea-clip")
-      .data(this.teaNodes, (d, i) => d.key || i)
+      .selectAll("clipPath.beeswarm-tea-clip")
+      .data(this.teaNodes, (d) => d.key)
       .join("clipPath")
-      .attr("class", "tea-clip")
-      .attr("id", (_, i) => `tea-clip-${i}`)
+      .attr("class", "beeswarm-tea-clip")
+      .attr("id", (_, i) => `beeswarm-tea-clip-${i}`)
       .selectAll("circle")
       .data((d) => [d])
       .join("circle")
@@ -403,43 +399,54 @@ export class NetworkChart {
       .innerRadius((d) => d.imgR + DONUT_GAP)
       .outerRadius((d) => d.r);
 
-    const teaGroups = this.teasLayer
-      .selectAll("g.tea-node")
+    const donutGroups = this.donutsGroup
+      .selectAll("g.beeswarm-tea-node")
       .data(this.teaNodes, (d) => d.key)
       .join((enter) => {
-        const g = enter.append("g").attr("class", "tea-node");
+        const g = enter.append("g").attr("class", "beeswarm-tea-node");
         g.append("circle").attr("class", "tea-circle-bg");
         g.append("image").attr("class", "tea-img");
         g.append("g").attr("class", "tea-donut-group");
         return g;
       });
 
-    teaGroups.each(function (d, i) {
+    donutGroups.each(function (d, i) {
       const g = d3.select(this);
+      g.attr("transform", `translate(${d.x}, ${d.y})`);
       g.select(".tea-circle-bg").attr("r", d.r);
 
       const imgSel = g
         .select(".tea-img")
-        .attr("href", d.teaData.teaImg || URLS.defaultTea)
+        .attr("href", d.teaData?.teaImg || URLS.defaultTea)
         .attr("x", -d.imgR)
         .attr("y", -d.imgR)
         .attr("width", d.imgR * 2)
         .attr("height", d.imgR * 2)
         .attr("preserveAspectRatio", "xMidYMid slice")
-        .attr("clip-path", `url(#tea-clip-${i})`);
+        .attr("clip-path", `url(#beeswarm-tea-clip-${i})`);
 
       bindImageFallback(imgSel.node(), URLS.defaultTea, "href");
 
-      const donutArcs = d.teaData.formula
+      // Sort formula items Cold -> Hot so contiguous nature arcs form a clean spectrum ring
+      const sortedFormula = [...(d.teaData?.formula || [])]
         .filter((f) => f.arcProp > 0.001)
-        .map((f) => ({
+        .sort((a, b) => (NATURE_ORDER.get(a.nature) ?? 5) - (NATURE_ORDER.get(b.nature) ?? 5));
+
+      const arcSum = d3.sum(sortedFormula, (f) => f.arcProp) || 1;
+      let cursor = 0;
+      const donutArcs = sortedFormula.map((f) => {
+        const span = (f.arcProp / arcSum) * Math.PI * 2;
+        const arc = {
           imgR: d.imgR,
           r: d.r,
-          startAngle: f.startAngle,
-          endAngle: f.endAngle,
+          startAngle: cursor,
+          endAngle: cursor + span,
           nature: f.nature,
           englat: f.englat,
-        }));
+        };
+        cursor += span;
+        return arc;
+      });
 
       g.select(".tea-donut-group")
         .selectAll("path.tea-donut-arc")
@@ -451,7 +458,7 @@ export class NetworkChart {
     });
 
     const self = this;
-    teaGroups
+    donutGroups
       .on("mouseenter", function (event, d) {
         self.onTeaHover?.(this, d, event);
       })
@@ -459,7 +466,7 @@ export class NetworkChart {
         self.onTeaLeave?.();
       });
 
-    this.bindDrag?.(teaGroups, {
+    this.bindDrag?.(donutGroups, {
       isTea: true,
       getNode: (d) => d,
       getPad: (node) => node.r + 8,

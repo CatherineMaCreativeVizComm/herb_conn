@@ -16,6 +16,17 @@ export function getGridSpan(val, minVal, maxVal, maxSpan = 4) {
   return clamp(Math.round(1 + sqrtNorm(val, minVal, maxVal) * (maxSpan - 1)), 1, maxSpan);
 }
 
+/** Merges any "slightly xx" / "slight xx" flavor into its base "xx" flavor. */
+export function normalizeFlavor(raw) {
+  const s = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^slightly\s+/i, "")
+    .replace(/^slight\s+/i, "")
+    .trim();
+  return s;
+}
+
 export function splitCommaList(str, dictionary = null) {
   if (!str) return [];
   return String(str)

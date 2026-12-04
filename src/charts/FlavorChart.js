@@ -1,52 +1,57 @@
 import * as d3 from "d3";
-import { FLAVOR_ORDER } from "../constants.js";
-import { clamp, lerp, sqrtNorm } from "../utils.js";
+import { FLAVOR_ORDER, NATURE_CONFIG, NATURE_ORDER } from "../constants.js";
+import { clamp, lerp } from "../utils.js";
+
+// `sweet` and `bitter` sit in the upper region; other flavors sit lower toward the bottom.
+const FLAVOR_4_3_POSITIONS = {
+  sweet:      { x: 0.26, y: 0.22 },
+  bitter:     { x: 0.74, y: 0.22 },
+  sour:       { x: 0.14, y: 0.71 },
+  bland:      { x: 0.36, y: 0.73 },
+  pungent:    { x: 0.64, y: 0.73 },
+  astringent: { x: 0.86, y: 0.71 },
+  salty:      { x: 0.50, y: 0.87 },
+};
+
+const HIGHLIGHT_FLAVORS = new Set(["sweet", "bitter"]);
 
 export class FlavorChart {
   constructor({ axesLayer, rulerLayer, onTick }) {
-    this.axesLayer = axesLayer;
+    this.labelsLayer = axesLayer;
     this.rulerLayer = rulerLayer;
     this.onTick = onTick;
 
+    // Dragging is intentionally disabled in FlavorChart; enabled in NetworkChart
+    this.isDraggable = false;
+
     this.width = 0;
     this.height = 0;
-    this.blandX = 0;
-    this.blandY = 0;
     this.nodeByKey = new Map();
+    this.flavorCenters = new Map();
+    this.groupCounts = new Map();
     this.sim = null;
     this.isRunning = false;
   }
 
-  build(leaves, width, cabinetHeight, minVal, maxVal) {
+  build(leaves, width, cabinetHeight) {
     this.destroy();
-    this.width = width;
+    this.rulerLayer?.selectAll("*").remove();
 
-    const presentFlavors = new Set(leaves.flatMap((d) => d.data.flavors || []));
+    this.width = width;
+    const target43Height = width * 0.75;
+    this.height = Math.max(cabinetHeight * 0.94, Math.min(target43Height, window.innerHeight * 0.88));
+
+    const presentFlavors = new Set(
+      leaves.flatMap((d) => (d.data.flavors?.length ? d.data.flavors : ["bland"]))
+    );
     const flavors = [
-      ...FLAVOR_ORDER.filter((f) => presentFlavors.has(f) || f === "bland"),
+      ...FLAVOR_ORDER.filter((f) => presentFlavors.has(f)),
       ...[...presentFlavors].filter((f) => !FLAVOR_ORDER.includes(f)).sort(),
     ];
 
-    const segmentPx = window.innerHeight * 0.08;
-    const plotLeft = Math.max(56, width * 0.075);
-    const xStep = Math.max(segmentPx * 0.85, (width - plotLeft - 16) / Math.max(1, flavors.length));
-    const plotRight = Math.min(width - 12, plotLeft + xStep * flavors.length);
-
-    const plotTop = 36;
-    const plotBottom = plotTop + segmentPx * flavors.length;
-    this.height = Math.max(cabinetHeight, plotBottom + 36);
-
-    const xBand = d3.scaleBand().domain(flavors).range([plotLeft, plotRight]).paddingInner(0.08).paddingOuter(0.04);
-    const yBand = d3.scaleBand().domain(flavors).range([plotTop, plotBottom]).paddingInner(0.08).paddingOuter(0.04);
-
-    const xCenter = (f) => (xBand(f) ?? plotLeft) + xBand.bandwidth() / 2;
-    const yCenter = (f) => (yBand(f) ?? plotTop) + yBand.bandwidth() / 2;
-
-    this.blandX = xCenter("bland");
-    this.blandY = yCenter("bland");
-
-    this._renderAxes(flavors, xBand, yBand, xCenter, yCenter);
-    this._initSimulation(leaves, xBand, yBand, xCenter, yCenter, minVal, maxVal);
+    this._computeBalancedCenters(flavors, leaves);
+    this._initSimulation(leaves);
+    this._renderClusterOverlay(flavors);
   }
 
   getHerbBox(englat) {
@@ -54,19 +59,18 @@ export class FlavorChart {
     return n ? { x0: n.x - n.side * 0.5, y0: n.y - n.side * 0.5, side: n.side } : null;
   }
 
-  getDragNode(englat) {
-    return this.nodeByKey.get(englat) || null;
+  getDragNode() {
+    return null;
   }
 
   setOpacity(opacity) {
-    this.axesLayer.style("opacity", opacity);
-    if (opacity < 0.3) this.clearRulers();
+    this.labelsLayer.style("opacity", opacity);
   }
 
   wake() {
     if (this.isRunning || !this.sim) return;
     this.isRunning = true;
-    this.sim.alpha(0.12).restart();
+    this.sim.alpha(0.14).restart();
   }
 
   sleep() {
@@ -75,88 +79,10 @@ export class FlavorChart {
     this.sim.alphaTarget(0).stop();
   }
 
-  reheat(target = 0.2) {
-    if (!this.sim) return;
-    this.isRunning = true;
-    this.sim.alphaTarget(target).restart();
-  }
-
-  coolDown() {
-    this.sim?.alphaTarget(0.035);
-  }
-
-  nudge(englat, vx = 0, vy = 0) {
-    const n = this.nodeByKey.get(englat);
-    if (!n || n.fx != null) return;
-    n.vx += vx;
-    n.vy += vy;
-    if (this.isRunning) this.sim.alpha(Math.max(this.sim.alpha(), 0.08)).restart();
-  }
-
-  clearRulers() {
-    this.rulerLayer.selectAll("*").remove();
-  }
-
-  renderRulers(englat, x0, y0, side) {
-    this.clearRulers();
-    const n = this.nodeByKey.get(englat);
-    if (!n) return;
-
-    const cx = x0 + side * 0.5;
-    const cy = y0 + side * 0.5;
-
-    const drawGuide = (x1, y1, x2, y2) => {
-      this.rulerLayer
-        .append("path")
-        .attr("class", "flavor-ruler-line")
-        .attr("fill", "none")
-        .attr("d", `M ${x1} ${y1} L ${x2} ${y2}`);
-      this.rulerLayer
-        .append("circle")
-        .attr("class", "flavor-ruler-dot")
-        .attr("cx", x2)
-        .attr("cy", y2)
-        .attr("r", 3.5);
-    };
-
-    if (n.xTickX !== null) {
-      drawGuide(cx, cy < this.blandY ? y0 + side : y0, n.xTickX, this.blandY);
-    }
-    if (n.yTickY !== null) {
-      drawGuide(cx < this.blandX ? x0 + side : x0, cy, this.blandX, n.yTickY);
-    }
-  }
-
-  /** Computes tooltip coordinates that dodge the active X/Y ruler lines. */
-  getTooltipCoords(englat, x0, y0, side, ttW, ttH, stageH) {
-    const offset = 8;
-    let left = x0 + side + offset;
-    let top = y0;
-
-    const n = this.nodeByKey.get(englat);
-    if (!n) return { left, top };
-
-    const cx = x0 + side * 0.5;
-    const cy = y0 + side * 0.5;
-
-    if (n.yTickY !== null) {
-      left = cx < this.blandX ? x0 - ttW - offset : x0 + side + offset;
-    } else if (n.xTickX !== null) {
-      left = n.xTickX > cx ? x0 - ttW - offset : x0 + side + offset;
-    }
-
-    if (n.xTickX !== null) {
-      const rulerGoesDown = cy < this.blandY;
-      top = rulerGoesDown ? y0 + side - ttH : y0;
-      if (rulerGoesDown && y0 - ttH - offset >= 4) {
-        top = y0 - ttH - offset;
-      } else if (!rulerGoesDown && y0 + side + ttH + offset <= stageH - 4) {
-        top = y0 + side + offset;
-      }
-    }
-
-    return { left, top };
-  }
+  reheat() {}
+  coolDown() {}
+  nudge() {}
+  clearRulers() {}
 
   destroy() {
     this.sleep();
@@ -167,217 +93,430 @@ export class FlavorChart {
   // Internal Builders
   // --------------------------------------------------------------------------
 
-  _renderAxes(flavors, xBand, yBand, xCenter, yCenter) {
-    this.axesLayer.selectAll("*").remove();
-
-    flavors.forEach((f) => {
-      const sx = xBand(f) ?? 0;
-      const cx = xCenter(f);
-      this.axesLayer
-        .append("line")
-        .attr("class", "flavor-axis-segment")
-        .attr("x1", sx)
-        .attr("x2", sx + xBand.bandwidth())
-        .attr("y1", this.blandY)
-        .attr("y2", this.blandY);
-      this.axesLayer
-        .append("line")
-        .attr("class", "flavor-axis-tick-mark")
-        .attr("x1", cx)
-        .attr("x2", cx)
-        .attr("y1", this.blandY - 4)
-        .attr("y2", this.blandY + 4);
-      this.axesLayer
-        .append("text")
-        .attr("class", "flavor-axis-tick")
-        .attr("text-anchor", "middle")
-        .attr("dominant-baseline", "hanging")
-        .attr("x", cx)
-        .attr("y", this.blandY + 6)
-        .text(f);
-
-      const sy = yBand(f) ?? 0;
-      const cy = yCenter(f);
-      this.axesLayer
-        .append("line")
-        .attr("class", "flavor-axis-segment")
-        .attr("x1", this.blandX)
-        .attr("x2", this.blandX)
-        .attr("y1", sy)
-        .attr("y2", sy + yBand.bandwidth());
-      this.axesLayer
-        .append("line")
-        .attr("class", "flavor-axis-tick-mark")
-        .attr("x1", this.blandX - 4)
-        .attr("x2", this.blandX + 4)
-        .attr("y1", cy)
-        .attr("y2", cy);
-      this.axesLayer
-        .append("text")
-        .attr("class", "flavor-axis-tick")
-        .attr("text-anchor", "end")
-        .attr("dominant-baseline", "middle")
-        .attr("x", this.blandX - 6)
-        .attr("y", cy)
-        .text(f);
-    });
-
-    this.axesLayer
-      .append("text")
-      .attr("class", "flavor-axis-title")
-      .attr("x", this.blandX + 8)
-      .attr("y", 14)
-      .text("Y: Flavor (segmented, around bland)");
-
-    this.axesLayer
-      .append("text")
-      .attr("class", "flavor-axis-title")
-      .attr("text-anchor", "end")
-      .attr("x", this.width - 8)
-      .attr("y", this.height - 6)
-      .text("X: Flavor (segmented, around bland)");
+  /** Maps any herb containing `bitter` to `bitter`; otherwise its primary flavor. */
+  _resolveGroupKey(flavors) {
+    const list = flavors?.length ? flavors : ["bland"];
+    if (list.includes("bitter")) return "bitter";
+    return list[0];
   }
 
-  _initSimulation(leaves, xBand, yBand, xCenter, yCenter, minVal, maxVal) {
-    const minBand = Math.min(xBand.bandwidth(), yBand.bandwidth());
-    const minSide = clamp(minBand * 0.36, 15, 22);
-    const maxSide = clamp(minBand * 1.08, 33, 66);
-    const CLEAR = { above: 12, below: 22, left: 56, right: 12 };
+  /** Returns the non-`sweet`/non-`bitter` flavor `xxx` (or fallback partner). */
+  _getOtherFlavor(flavors, anchorFlavor) {
+    const list = flavors?.length ? flavors : ["bland"];
+    const other = list.find((f) => f !== anchorFlavor && f !== "sweet" && f !== "bitter");
+    if (other) return other;
+    return list.find((f) => f !== anchorFlavor) || "bland";
+  }
 
-    const cellLoad = new Map();
-    const cellCount = new Map();
-    const sortedLeaves = [...leaves].sort((a, b) => b.value - a.value);
+  _computeBalancedCenters(flavors, leaves) {
+    this.flavorCenters.clear();
+    this.groupCounts.clear();
 
-    const nodes = sortedLeaves.map((leaf, nodeIdx) => {
-      const side = lerp(minSide, maxSide, sqrtNorm(leaf.value, minVal, maxVal));
-      const half = side * 0.5;
-      const area = (side + 2) ** 2;
-      const f0 = leaf.data.flavors?.[0] || "bland";
-      const f1 = leaf.data.flavors?.[1] || null;
-      const hasTwo = Boolean(f1 && f1 !== f0);
+    leaves.forEach((l) => {
+      const grp = this._resolveGroupKey(l.data.flavors);
+      this.groupCounts.set(grp, (this.groupCounts.get(grp) || 0) + 1);
+    });
 
-      let candidates;
-      if (hasTwo) {
-        candidates = [
-          { slotKey: `${f0}|${f1}`, fx: f0, fy: f1, tx: xCenter(f0), ty: yCenter(f1), showX: true, showY: true, penalty: 0 },
-          { slotKey: `${f1}|${f0}`, fx: f1, fy: f0, tx: xCenter(f1), ty: yCenter(f0), showX: true, showY: true, penalty: 0 },
-        ];
-      } else if (f0 === "bland") {
-        candidates = [
-          { slotKey: "bland|NE", fx: "bland", fy: "bland", tx: this.blandX + CLEAR.right + half + 8, ty: this.blandY - CLEAR.above - half - 8, showX: true, showY: false, penalty: 0 },
-          { slotKey: "bland|SE", fx: "bland", fy: "bland", tx: this.blandX + CLEAR.right + half + 8, ty: this.blandY + CLEAR.below + half + 8, showX: true, showY: false, penalty: 0 },
-          { slotKey: "bland|NW", fx: "bland", fy: "bland", tx: this.blandX - CLEAR.left - half - 8, ty: this.blandY - CLEAR.above - half - 8, showX: true, showY: false, penalty: 0 },
-          { slotKey: "bland|SW", fx: "bland", fy: "bland", tx: this.blandX - CLEAR.left - half - 8, ty: this.blandY + CLEAR.below + half + 8, showX: true, showY: false, penalty: 0 },
-        ];
-      } else {
-        const cx = xCenter(f0);
-        const cy = yCenter(f0);
-        candidates = [
-          { slotKey: `X-above|${f0}`, fx: f0, fy: null, tx: cx, ty: this.blandY - CLEAR.above - half - 6, axisSideY: -1, showX: true, showY: false, penalty: 0 },
-          { slotKey: `X-below|${f0}`, fx: f0, fy: null, tx: cx, ty: this.blandY + CLEAR.below + half + 6, axisSideY: 1, showX: true, showY: false, penalty: 0 },
-          { slotKey: `Y-right|${f0}`, fx: null, fy: f0, tx: this.blandX + CLEAR.right + half + 6, ty: cy, axisSideX: 1, showX: false, showY: true, penalty: 0 },
-          { slotKey: `Y-left|${f0}`, fx: null, fy: f0, tx: this.blandX - CLEAR.left - half - 6, ty: cy, axisSideX: -1, showX: false, showY: true, penalty: area * 0.25 },
-          { slotKey: `diag|${f0}`, fx: f0, fy: f0, tx: cx, ty: cy, showX: true, showY: true, penalty: area * 1.4 },
-        ];
+    const fallbackSlots = [
+      { x: 0.16, y: 0.72 },
+      { x: 0.42, y: 0.76 },
+      { x: 0.68, y: 0.76 },
+      { x: 0.86, y: 0.72 },
+      { x: 0.50, y: 0.87 },
+    ];
+
+    flavors.forEach((f, i) => {
+      const preset = FLAVOR_4_3_POSITIONS[f] || fallbackSlots[i % fallbackSlots.length];
+      const minY = HIGHLIGHT_FLAVORS.has(f) ? this.height * 0.16 : this.height * 0.58;
+      const maxY = HIGHLIGHT_FLAVORS.has(f) ? this.height * 0.34 : this.height * 0.90;
+
+      this.flavorCenters.set(f, {
+        flavor: f,
+        x: clamp(preset.x * this.width, this.width * 0.12, this.width * 0.88),
+        y: clamp(preset.y * this.height, minY, maxY),
+        count: this.groupCounts.get(f) || 0,
+      });
+    });
+
+    const keys = Array.from(this.flavorCenters.keys());
+    const minCenterDist = Math.min(this.width * 0.22, this.height * 0.24);
+
+    for (let pass = 0; pass < 16; pass++) {
+      for (let i = 0; i < keys.length; i++) {
+        const a = this.flavorCenters.get(keys[i]);
+        for (let j = i + 1; j < keys.length; j++) {
+          const b = this.flavorCenters.get(keys[j]);
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist < minCenterDist) {
+            const push = (minCenterDist - dist) * 0.32;
+            const ux = (dx / dist) * push;
+            const uy = (dy / dist) * push;
+
+            const aMinY = HIGHLIGHT_FLAVORS.has(a.flavor) ? this.height * 0.16 : this.height * 0.58;
+            const aMaxY = HIGHLIGHT_FLAVORS.has(a.flavor) ? this.height * 0.34 : this.height * 0.90;
+            const bMinY = HIGHLIGHT_FLAVORS.has(b.flavor) ? this.height * 0.16 : this.height * 0.58;
+            const bMaxY = HIGHLIGHT_FLAVORS.has(b.flavor) ? this.height * 0.34 : this.height * 0.90;
+
+            a.x = clamp(a.x - ux, this.width * 0.12, this.width * 0.88);
+            a.y = clamp(a.y - uy, aMinY, aMaxY);
+            b.x = clamp(b.x + ux, this.width * 0.12, this.width * 0.88);
+            b.y = clamp(b.y + uy, bMinY, bMaxY);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Computes exact target (x, y) for herbs inside `sweet` or `bitter`:
+   * - pure `sweet`: top & top-left
+   * - pure `bitter`: top & top-right
+   * - `sweet` + `bitter`: right of `sweet` / left of `bitter`
+   * - `sweet + xxx` or `bitter + xxx`: bottom of group, pulled toward `xxx` center for accuracy
+   */
+  _computeSweetOrBitterTarget(groupKey, flavors, center, side, subIdx, subTotal, otherFlavor, natNorm) {
+    const hasSweet = flavors.includes("sweet");
+    const hasBitter = flavors.includes("bitter");
+    const isSingle = flavors.length === 1;
+    const step = side + 2.5;
+
+    if (groupKey === "sweet") {
+      if (isSingle) {
+        const cols = Math.max(2, Math.ceil(Math.sqrt(subTotal * 1.3)));
+        const col = subIdx % cols;
+        const row = Math.floor(subIdx / cols);
+        const rows = Math.ceil(subTotal / cols);
+        const blockW = Math.min(cols, subTotal) * step;
+        const blockH = rows * step;
+
+        return {
+          subRole: "pure-top-left",
+          x: center.x - blockW - 6 + col * step + side * 0.5 + natNorm * 3.5,
+          y: center.y - blockH - 4 + row * step + side * 0.5,
+        };
       }
 
-      const chosen = candidates.reduce((best, c) =>
-        (cellLoad.get(c.slotKey) || 0) + c.penalty < (cellLoad.get(best.slotKey) || 0) + best.penalty ? c : best
-      );
+      if (hasBitter) {
+        const col = subIdx % 2;
+        const row = Math.floor(subIdx / 2);
+        const rows = Math.ceil(subTotal / 2);
+        return {
+          subRole: "sweet-bitter-right",
+          x: center.x + 14 + col * step,
+          y: center.y - (rows * step) * 0.5 + row * step + side * 0.5,
+        };
+      }
 
-      cellLoad.set(chosen.slotKey, (cellLoad.get(chosen.slotKey) || 0) + area);
-      const idx = cellCount.get(chosen.slotKey) || 0;
-      cellCount.set(chosen.slotKey, idx + 1);
+      // `sweet + xxx`: bottom of sweet group, shifted accurately toward `xxx` flavor center
+      const xxxCenter = this.flavorCenters.get(otherFlavor);
+      const dirToXxx = xxxCenter ? clamp((xxxCenter.x - center.x) / (this.width * 0.35), -1, 1) : 0;
+      const baseBottomX = center.x + dirToXxx * Math.max(28, side * 2.6);
+      const baseBottomY = center.y + 18 + (xxxCenter && xxxCenter.y > center.y ? 6 : 0);
 
-      const angle = idx * 2.399963;
-      const radius = idx === 0 ? 0 : Math.sqrt(idx) * (side * 0.36);
+      const localCol = (subIdx % 3) - 1;
+      const localRow = Math.floor(subIdx / 3);
+      return {
+        subRole: "sweet-other-bottom",
+        x: baseBottomX + localCol * step,
+        y: baseBottomY + localRow * step + side * 0.5,
+      };
+    }
+
+    // `groupKey === "bitter"`
+    if (isSingle) {
+      const cols = Math.max(2, Math.ceil(Math.sqrt(subTotal * 1.3)));
+      const col = subIdx % cols;
+      const row = Math.floor(subIdx / cols);
+      const rows = Math.ceil(subTotal / cols);
+      const blockH = rows * step;
+
+      return {
+        subRole: "pure-top-right",
+        x: center.x + 6 + col * step + side * 0.5 + natNorm * 3.5,
+        y: center.y - blockH - 4 + row * step + side * 0.5,
+      };
+    }
+
+    if (hasSweet) {
+      const col = subIdx % 2;
+      const row = Math.floor(subIdx / 2);
+      const rows = Math.ceil(subTotal / 2);
+      return {
+        subRole: "bitter-sweet-left",
+        x: center.x - 14 - (2 - col) * step + side * 0.5,
+        y: center.y - (rows * step) * 0.5 + row * step + side * 0.5,
+      };
+    }
+
+    // `bitter + xxx`: bottom of bitter group, shifted accurately toward `xxx` flavor center
+    const xxxCenter = this.flavorCenters.get(otherFlavor);
+    const dirToXxx = xxxCenter ? clamp((xxxCenter.x - center.x) / (this.width * 0.35), -1, 1) : 0;
+    const baseBottomX = center.x + dirToXxx * Math.max(28, side * 2.6);
+    const baseBottomY = center.y + 18 + (xxxCenter && xxxCenter.y > center.y ? 6 : 0);
+
+    const localCol = (subIdx % 3) - 1;
+    const localRow = Math.floor(subIdx / 3);
+    return {
+      subRole: "bitter-other-bottom",
+      x: baseBottomX + localCol * step,
+      y: baseBottomY + localRow * step + side * 0.5,
+    };
+  }
+
+  _initSimulation(leaves) {
+    const { width, height } = this;
+    const cx = width * 0.5;
+    const cy = height * 0.52;
+    const maxNatureIdx = Math.max(1, NATURE_CONFIG.length - 1);
+
+    const sortedLeaves = [...leaves].sort((a, b) => {
+      const ga = this._resolveGroupKey(a.data.flavors);
+      const gb = this._resolveGroupKey(b.data.flavors);
+      if (ga !== gb) return d3.ascending(ga, gb);
+
+      const na = NATURE_ORDER.get(a.data.nature) ?? 5;
+      const nb = NATURE_ORDER.get(b.data.nature) ?? 5;
+      return na - nb || b.cabSide - a.cabSide || d3.ascending(a.data.englat, b.data.englat);
+    });
+
+    const subRoleTotals = new Map();
+    sortedLeaves.forEach((leaf) => {
+      const flavors = leaf.data.flavors?.length ? leaf.data.flavors : ["bland"];
+      const grp = this._resolveGroupKey(flavors);
+      if (grp === "sweet" || grp === "bitter") {
+        const hasSweet = flavors.includes("sweet");
+        const hasBitter = flavors.includes("bitter");
+        const isSingle = flavors.length === 1;
+        const roleKey = isSingle
+          ? `${grp}:pure`
+          : hasSweet && hasBitter
+            ? `${grp}:sweet-bitter`
+            : `${grp}:other:${this._getOtherFlavor(flavors, grp)}`;
+        subRoleTotals.set(roleKey, (subRoleTotals.get(roleKey) || 0) + 1);
+      }
+    });
+
+    const subRoleSeen = new Map();
+    const otherGroupSeen = new Map();
+
+    const nodes = sortedLeaves.map((leaf, nodeIdx) => {
+      const side = leaf.cabSide;
+      const flavors = leaf.data.flavors?.length ? leaf.data.flavors : ["bland"];
+      const groupKey = this._resolveGroupKey(flavors);
+      const center = this.flavorCenters.get(groupKey) || { x: cx, y: cy };
+
+      const natIdx = NATURE_ORDER.get(leaf.data.nature) ?? 5;
+      const natNorm = natIdx / maxNatureIdx - 0.5;
+
+      let targetX, targetY, subRole = "other-flavor";
+
+      if (groupKey === "sweet" || groupKey === "bitter") {
+        const hasSweet = flavors.includes("sweet");
+        const hasBitter = flavors.includes("bitter");
+        const isSingle = flavors.length === 1;
+        const otherFlavor = !isSingle ? this._getOtherFlavor(flavors, groupKey) : null;
+
+        const roleKey = isSingle
+          ? `${groupKey}:pure`
+          : hasSweet && hasBitter
+            ? `${groupKey}:sweet-bitter`
+            : `${groupKey}:other:${otherFlavor}`;
+
+        const subIdx = subRoleSeen.get(roleKey) || 0;
+        subRoleSeen.set(roleKey, subIdx + 1);
+        const subTotal = subRoleTotals.get(roleKey) || 1;
+
+        const pt = this._computeSweetOrBitterTarget(
+          groupKey,
+          flavors,
+          center,
+          side,
+          subIdx,
+          subTotal,
+          otherFlavor,
+          natNorm
+        );
+        subRole = pt.subRole;
+        targetX = pt.x;
+        targetY = pt.y;
+      } else {
+        const idx = otherGroupSeen.get(groupKey) || 0;
+        otherGroupSeen.set(groupKey, idx + 1);
+
+        const cols = 4;
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const step = side + 2.5;
+
+        targetX = center.x + (col - (cols - 1) * 0.5) * step + natNorm * 8;
+        targetY = center.y + row * step;
+      }
+
+      targetX = clamp(targetX, 18 + side * 0.5, width - 18 - side * 0.5);
+      targetY = clamp(targetY, 34 + side * 0.5, height - 18 - side * 0.5);
 
       return {
         key: leaf.data.englat,
+        nature: leaf.data.nature,
+        natIdx,
+        groupKey,
+        subRole,
         side,
-        collideR: side * 0.54 + 1,
-        xTickX: chosen.showX && chosen.fx ? xCenter(chosen.fx) : null,
-        yTickY: chosen.showY && chosen.fy ? yCenter(chosen.fy) : null,
-        axisSideX: chosen.axisSideX || 0,
-        axisSideY: chosen.axisSideY || 0,
-        targetX: chosen.tx,
-        targetY: chosen.ty,
-        strengthX: chosen.fy && !chosen.fx ? 0.1 : 0.14,
-        strengthY: chosen.fx && !chosen.fy ? 0.1 : 0.14,
+        collideR: side * 0.56 + 1.2,
+        targetX,
+        targetY,
         phaseX: (nodeIdx * 1.73) % (Math.PI * 2),
         phaseY: (nodeIdx * 2.91) % (Math.PI * 2),
-        freqX: 0.00065 + (nodeIdx % 7) * 0.0001,
-        freqY: 0.0006 + (nodeIdx % 5) * 0.00012,
-        x: chosen.tx + Math.cos(angle) * radius,
-        y: chosen.ty + Math.sin(angle) * radius,
+        freqX: 0.0006 + (nodeIdx % 7) * 0.0001,
+        freqY: 0.00055 + (nodeIdx % 5) * 0.00011,
+        x: targetX,
+        y: targetY,
         vx: 0,
         vy: 0,
       };
     });
 
-    const { blandX, blandY, width, height } = this;
-    let driftActive = false;
+    const groupRepulsionForce = (alpha) => {
+      const k = 0.42 * Math.max(alpha, 0.14);
 
-    const axisAndBoundsForce = (alpha) => {
-      const push = 0.32 * Math.max(alpha, 0.15);
-      for (const n of nodes) {
-        if (n.fx != null) continue;
-        const half = n.side * 0.5;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        if (a.fx != null) continue;
+        for (let j = i + 1; j < nodes.length; j++) {
+          const b = nodes[j];
+          if (a.groupKey === b.groupKey) continue;
 
-        const minAboveY = blandY - CLEAR.above - half;
-        const minBelowY = blandY + CLEAR.below + half;
-        if (n.y > minAboveY && n.y < minBelowY) {
-          const goUp = n.axisSideY < 0 || (n.axisSideY === 0 && n.targetY <= blandY);
-          n.vy += ((goUp ? minAboveY : minBelowY) - n.y) * push;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.collideR + b.collideR + 32;
+          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
+
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist < minDist) {
+            const push = ((minDist - dist) / minDist) * k;
+            const ux = (dx / dist) * push;
+            const uy = (dy / dist) * push;
+            a.vx -= ux;
+            a.vy -= uy;
+            if (b.fx == null) {
+              b.vx += ux;
+              b.vy += uy;
+            }
+          }
         }
-
-        const minLeftX = blandX - CLEAR.left - half;
-        const minRightX = blandX + CLEAR.right + half;
-        if (n.x > minLeftX && n.x < minRightX) {
-          const goLeft = n.axisSideX < 0 || (n.axisSideX === 0 && n.targetX < blandX);
-          n.vx += ((goLeft ? minLeftX : minRightX) - n.x) * push;
-        }
-
-        const pad = 8 + half;
-        if (n.x < pad) n.vx += (pad - n.x) * 0.4;
-        else if (n.x > width - pad) n.vx += (width - pad - n.x) * 0.4;
-
-        if (n.y < pad) n.vy += (pad - n.y) * 0.4;
-        else if (n.y > height - pad) n.vy += (height - pad - n.y) * 0.4;
       }
     };
+
+    const viewportBoundsForce = () => {
+      for (const n of nodes) {
+        if (n.fx != null) continue;
+        const pad = n.side * 0.5 + 8;
+        if (n.x < pad) n.vx += (pad - n.x) * 0.45;
+        else if (n.x > width - pad) n.vx += (width - pad - n.x) * 0.45;
+
+        if (n.y < pad + 18) n.vy += (pad + 18 - n.y) * 0.45;
+        else if (n.y > height - pad) n.vy += (height - pad - n.y) * 0.45;
+      }
+    };
+
+    let driftActive = false;
 
     const waterCurrentForce = () => {
       if (!driftActive) return;
       const now = performance.now();
       for (const n of nodes) {
         if (n.fx != null) continue;
-        n.vx += Math.sin(now * n.freqX + n.phaseX) * 0.018;
-        n.vy += Math.cos(now * n.freqY + n.phaseY) * 0.018;
+        n.vx += Math.sin(now * n.freqX + n.phaseX) * 0.012;
+        n.vy += Math.cos(now * n.freqY + n.phaseY) * 0.012;
       }
     };
 
     this.sim = d3
       .forceSimulation(nodes)
-      .velocityDecay(0.68)
+      .velocityDecay(0.70)
       .alphaDecay(0.02)
-      .force("x", d3.forceX((d) => d.targetX).strength((d) => d.strengthX))
-      .force("y", d3.forceY((d) => d.targetY).strength((d) => d.strengthY))
-      .force("collide", d3.forceCollide().radius((d) => d.collideR).strength(0.58).iterations(2))
-      .force("bounds", axisAndBoundsForce)
+      .force("x", d3.forceX((d) => d.targetX).strength(0.32))
+      .force("y", d3.forceY((d) => d.targetY).strength(0.32))
+      .force("collide", d3.forceCollide().radius((d) => d.collideR).strength(0.84).iterations(3))
+      .force("groupGap", groupRepulsionForce)
+      .force("bounds", viewportBoundsForce)
       .force("water", waterCurrentForce)
       .stop();
 
-    for (let i = 0; i < 160; i++) this.sim.tick();
+    for (let i = 0; i < 200; i++) this.sim.tick();
 
     driftActive = true;
     this.nodeByKey = new Map(nodes.map((n) => [n.key, n]));
 
     this.sim.on("tick", () => {
-      if (this.isRunning && this.sim.alpha() < 0.035) {
-        this.sim.alpha(0.035);
+      if (this.isRunning && this.sim.alpha() < 0.03) {
+        this.sim.alpha(0.03);
       }
+      this._syncClusterOverlay();
       this.onTick?.();
+    });
+  }
+
+  /** Renders a light dotted circle (sized by group amount) + title for each flavor group. */
+  _renderClusterOverlay(flavors) {
+    this.labelsLayer.selectAll("*").remove();
+
+    const maxCount = Math.max(1, d3.max(Array.from(this.groupCounts.values())) || 1);
+
+    const groups = this.labelsLayer
+      .selectAll("g.flavor-cluster-group")
+      .data(flavors, (f) => f)
+      .join("g")
+      .attr("class", (f) =>
+        `flavor-cluster-group${HIGHLIGHT_FLAVORS.has(f) ? " is-highlight-flavor" : ""}`
+      );
+
+    groups
+      .append("circle")
+      .attr("class", "flavor-group-dotted-circle")
+      .attr("r", (f) => {
+        const count = this.groupCounts.get(f) || 1;
+        const norm = Math.sqrt(count) / Math.sqrt(maxCount);
+        return lerp(26, 78, norm);
+      });
+
+    groups
+      .append("text")
+      .attr("class", "flavor-cluster-title")
+      .attr("text-anchor", "middle")
+      .text((f) => f);
+
+    this._syncClusterOverlay();
+  }
+
+  _syncClusterOverlay() {
+    if (!this.labelsLayer) return;
+
+    const boundsByGroup = new Map();
+    this.nodeByKey.forEach((n) => {
+      const gKey = n.groupKey;
+      const cur = boundsByGroup.get(gKey) || { sumX: 0, sumY: 0, count: 0, minY: Infinity };
+      cur.sumX += n.x;
+      cur.sumY += n.y;
+      cur.count += 1;
+      cur.minY = Math.min(cur.minY, n.y - n.side * 0.5);
+      boundsByGroup.set(gKey, cur);
+    });
+
+    this.labelsLayer.selectAll("g.flavor-cluster-group").each((f, i, nodes) => {
+      const b = boundsByGroup.get(f);
+      const fallback = this.flavorCenters.get(f) || { x: this.width * 0.5, y: this.height * 0.5 };
+      const cx = b && b.count ? b.sumX / b.count : fallback.x;
+      const cy = b && b.count ? b.sumY / b.count : fallback.y;
+      const topY = b && b.count ? b.minY : cy - 20;
+
+      const g = d3.select(nodes[i]);
+      g.select(".flavor-group-dotted-circle").attr("cx", cx).attr("cy", cy);
+      g.select(".flavor-cluster-title")
+        .attr("x", cx)
+        .attr("y", Math.max(14, topY - 8));
     });
   }
 }

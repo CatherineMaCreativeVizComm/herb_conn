@@ -35,18 +35,12 @@ export const natureColorScale = d3
   .unknown("#b8ae9c");
 
 export const FLAVOR_ORDER = [
-  "slightly sweet",
   "sweet",
-  "slightly sour",
   "sour",
-  "slightly bitter",
   "bitter",
-  "slightly salty",
   "salty",
   "bland",
-  "slightly pungent",
   "pungent",
-  "slightly astringent",
   "astringent",
 ];
 

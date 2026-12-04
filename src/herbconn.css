@@ -24,7 +24,7 @@
 
 .scrolly-track {
   position: relative;
-  height: 420vh;
+  height: 560vh;
 }
 
 .sticky-stage {
@@ -117,34 +117,40 @@
 /* Frame 1: Flavor Axes & Rulers */
 .flavor-axes-layer,
 .flavor-ruler-layer {
-  pointer-events: none;
+pointer-events: none;
 }
 
 .flavor-axes-layer {
-  opacity: 0;
+opacity: 0;
 }
 
-.flavor-axis-segment,
-.flavor-axis-tick-mark {
-  stroke: #000;
+.flavor-cluster-title {
+text-transform: capitalize;
+letter-spacing: 0.03em;
+paint-order: stroke;
+stroke: rgba(255, 255, 255, 0.82);
+stroke-width: 3px;
+stroke-linejoin: round;
+}
+
+.flavor-group-dotted-circle {
+  fill: rgba(0, 0, 0, 0.015);
+  stroke: rgba(0, 0, 0, 0.28);
   stroke-width: 1px;
+  stroke-dasharray: 2 3;
+  pointer-events: none;
 }
 
-.flavor-axis-tick,
-.flavor-axis-title {
-  fill: #000;
+.flavor-cluster-group.is-highlight-flavor .flavor-group-dotted-circle {
+  fill: rgba(122, 35, 29, 0.035);
+  stroke: rgba(122, 35, 29, 0.48);
+  stroke-width: 1.25px;
+  stroke-dasharray: 2 3;
 }
 
-.flavor-ruler-line {
-  stroke: #000;
-  stroke-width: 1px;
-  stroke-dasharray: 1 1;
-}
-
-.flavor-ruler-dot {
-  fill: #000;
-  stroke: #fff;
-  stroke-width: 1px;
+.flavor-cluster-group.is-highlight-flavor .flavor-cluster-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Frame 2: Tea-Herb Network */
@@ -173,9 +179,15 @@
   cursor: pointer;
 }
 
+.tea-table-shadow {
+  fill: rgba(20, 14, 6, 0.22);
+  pointer-events: none;
+}
+
 .tea-circle-bg {
-  fill: transparent;
-  stroke: none;
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.22);
+  stroke-width: 1px;
   pointer-events: all;
 }
 
@@ -192,6 +204,186 @@
 .herb-drawer.is-dimmed,
 .tea-node.is-dimmed {
   opacity: 0.2;
+}
+
+/* Stage 3: Flavor-Grouped Tea-Herb Network Layer */
+.sankey-flow-layer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flavor-net-link {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+}
+
+.flavor-net-link.is-dimmed {
+  opacity: 0.06;
+}
+
+.flavor-net-link.is-active {
+  opacity: 0.92;
+}
+
+.flavor-net-group-label {
+  fill: #000;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+  letter-spacing: 0.03em;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* Frame 5 (Stage 4): Beeswarm-Donut Nature Score */
+.beeswarm-donut-layer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.beeswarm-axis-group,
+.beeswarm-hover-guide {
+  pointer-events: none;
+}
+
+.beeswarm-center-guide {
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1px;
+}
+
+.beeswarm-zero-line {
+  stroke: rgba(0, 0, 0, 0.28);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+}
+
+.beeswarm-axis-line,
+.beeswarm-tick-mark {
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 1px;
+}
+
+.beeswarm-tick-num {
+  fill: #111;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.beeswarm-tick-sub {
+  fill: rgba(0, 0, 0, 0.65);
+  font-size: 10px;
+}
+
+.beeswarm-tea-node {
+  cursor: grab;
+  transition: opacity 0.16s ease;
+}
+
+.beeswarm-tea-node.is-dimmed {
+  opacity: 0.2;
+}
+
+.beeswarm-drop-line {
+  stroke: #7a231d;
+  stroke-width: 1.25px;
+  stroke-dasharray: 2 2;
+}
+
+.beeswarm-drop-dot {
+  fill: #7a231d;
+}
+
+/* Frame 6 (Stage 5): Ridgeline Flavor Score Chart */
+.ridgeline-flavor-layer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ridgeline-axis-group {
+  pointer-events: none;
+}
+
+.ridgeline-grid-line {
+  stroke: rgba(0, 0, 0, 0.12);
+  stroke-width: 1px;
+  stroke-dasharray: 2 3;
+}
+
+.ridgeline-x-label {
+  fill: #111;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.ridgeline-axis-title {
+  fill: rgba(0, 0, 0, 0.65);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.ridgeline-row {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.ridgeline-row.is-dimmed {
+  opacity: 0.18;
+}
+
+.ridgeline-baseline {
+  stroke: rgba(0, 0, 0, 0.16);
+  stroke-width: 0.8px;
+}
+
+.ridgeline-area {
+  fill-opacity: 0.42;
+  transition: fill-opacity 0.15s ease;
+}
+
+.ridgeline-row.is-active .ridgeline-area {
+  fill-opacity: 0.78;
+}
+
+.ridgeline-stroke {
+  fill: none;
+  stroke-width: 1.6px;
+}
+
+.ridgeline-row.is-active .ridgeline-stroke {
+  stroke-width: 2.3px;
+}
+
+.ridgeline-tea-label {
+  fill: #1a1a1a;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ridgeline-row.is-active .ridgeline-tea-label {
+  font-weight: 700;
+  fill: #7a231d;
+}
+
+.ridgeline-point-pct {
+  fill: #222;
+  font-size: 9.5px;
+  font-weight: 700;
+  opacity: 0;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 2.5px;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.ridgeline-row.is-active .ridgeline-point-pct {
+  opacity: 1;
 }
 
 /* Tooltip */
@@ -237,4 +429,120 @@
   margin-top: 4px;
   max-height: 150px;
   overflow: hidden;
+}
+
+/* Frame 6 (Stage 5): Vertical Tea Flavor Smoke-Plume Chart */
+.ridgeline-flavor-layer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ridgeline-axis-group {
+  pointer-events: none;
+}
+
+.ridgeline-y-row {
+  transition: opacity 0.16s ease;
+}
+
+.ridgeline-y-row.is-dimmed {
+  opacity: 0.35;
+}
+
+.ridgeline-flavor-guide {
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1px;
+  stroke-dasharray: 2 3;
+}
+
+.ridgeline-y-row.is-active .ridgeline-flavor-guide {
+  stroke: rgba(122, 35, 29, 0.32);
+}
+
+.ridgeline-y-flavor {
+  fill: #1a1a1a;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.ridgeline-y-row.is-active .ridgeline-y-flavor {
+  fill: #7a231d;
+  font-weight: 700;
+}
+
+.ridgeline-axis-title {
+  fill: rgba(0, 0, 0, 0.62);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Vertical Tea Smoke Plumes */
+.ridgeline-tea-plume {
+  cursor: pointer;
+  transition: opacity 0.16s ease;
+}
+
+.ridgeline-tea-plume.is-dimmed {
+  opacity: 0.22;
+}
+
+.plume-thin-link {
+  fill: none;
+  stroke-width: 0.85px;
+  stroke-opacity: 0.35;
+}
+
+.plume-halo-area {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.plume-core-area {
+  opacity: 0.68;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.ridgeline-tea-plume.is-active .plume-core-area {
+  opacity: 0.94;
+}
+
+.plume-wisp-edge {
+  fill: none;
+  stroke-width: 0.7px;
+  stroke-opacity: 0.4;
+  pointer-events: none;
+}
+
+.plume-markers {
+  pointer-events: none;
+}
+
+.plume-node-pct {
+  fill: #1f1a17;
+  font-size: 9.5px;
+  font-weight: 700;
+  opacity: 0;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 2.5px;
+  transition: opacity 0.15s ease;
+}
+
+.ridgeline-tea-plume.is-active .plume-node-pct {
+  opacity: 1;
+}
+
+.ridgeline-x-tea-label {
+  fill: #222;
+  font-size: 10px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.ridgeline-tea-plume.is-active .ridgeline-x-tea-label {
+  fill: #7a231d;
+  font-weight: 700;
 }
