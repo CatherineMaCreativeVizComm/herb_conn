@@ -1,6 +1,12 @@
 import * as d3 from "d3";
-import { URLS, SEASON_MAP, GROUP_MAP } from "./constants.js";
-import { splitCommaList, normalizeFlavor, resolveAssetUrl, parseFormulaValue } from "./utils.js";
+import { URLS } from "./constants.js";
+import {
+  splitCommaList,
+  sanitizeFlavors,
+  normalizeNature,
+  resolveAssetUrl,
+  parseFormulaValue,
+} from "./utils.js";
 
 export async function loadGraphDataset(url) {
   try {
@@ -15,18 +21,6 @@ export async function loadGraphDataset(url) {
     console.error("[data_fetch] Error loading or processing CSV:", error);
     return null;
   }
-}
-
-function parseNormalizedFlavors(rawFlavorStr) {
-  const rawItems = splitCommaList(rawFlavorStr);
-  const unique = [];
-  for (const item of rawItems) {
-    const norm = normalizeFlavor(item);
-    if (norm && !unique.includes(norm)) {
-      unique.push(norm);
-    }
-  }
-  return unique;
 }
 
 function parseMultiTableCSV(csvText) {
@@ -44,8 +38,6 @@ function parseMultiTableCSV(csvText) {
         id_tea: cols[0],
         name: cols[1] || "",
         tea_img: cols[2] || "",
-        season: splitCommaList(cols[3], SEASON_MAP),
-        groups: splitCommaList(cols[4], GROUP_MAP),
       });
     }
 
@@ -64,9 +56,9 @@ function parseMultiTableCSV(csvText) {
         id_herb: cols[14],
         title_sim: cols[15] || "",
         herb_img: cols[16] || "",
-        nature: cols[17] || "",
+        nature: normalizeNature(cols[17]),
         meridian_affinity: splitCommaList(cols[18]),
-        flavor: parseNormalizedFlavors(cols[19]),
+        flavor: sanitizeFlavors(splitCommaList(cols[19]), false),
         englat: cols[20] || "",
       });
     }
@@ -81,10 +73,9 @@ function buildNestedDataset(teas, formulas, herbById) {
   for (const tea of teas) {
     if (!nestedData[tea.id_tea]) {
       nestedData[tea.id_tea] = {
+        id_tea: String(tea.id_tea).trim(),
         name: tea.name,
         tea_img: tea.tea_img,
-        season: tea.season,
-        groups: tea.groups,
         herbs: [],
       };
     }
@@ -100,7 +91,7 @@ function buildNestedDataset(teas, formulas, herbById) {
       herb_name: fml.elm,
       herb_value: fml.value,
       herb_img: herbMeta?.herb_img || "",
-      nature: herbMeta?.nature || "",
+      nature: herbMeta?.nature || "neutral",
       meridian_affinity: herbMeta?.meridian_affinity || [],
       flavor: herbMeta?.flavor || [],
       englat: herbMeta?.englat || "",
@@ -116,6 +107,7 @@ function extractGraphData(nestedJSON) {
 
   Object.entries(nestedJSON || {}).forEach(([teaKey, tea]) => {
     if (!tea || !Array.isArray(tea.herbs)) return;
+    const teaId = String(tea.id_tea || teaKey || "").trim();
     const teaName = String(tea.name || teaKey || "").trim();
     if (!teaName) return;
 
@@ -123,9 +115,15 @@ function extractGraphData(nestedJSON) {
     const resolvedTeaImg = resolveAssetUrl(rawTeaImg, URLS.teaRoot, URLS.defaultTea);
 
     if (!teaMap.has(teaName)) {
-      teaMap.set(teaName, { name: teaName, teaImg: resolvedTeaImg, herbItems: new Map() });
+      teaMap.set(teaName, {
+        id: teaId,
+        name: teaName,
+        teaImg: resolvedTeaImg,
+        herbItems: new Map(),
+      });
     }
     const teaEntry = teaMap.get(teaName);
+    if (!teaEntry.id && teaId) teaEntry.id = teaId;
     if (teaEntry.teaImg === URLS.defaultTea && String(rawTeaImg).trim()) {
       teaEntry.teaImg = resolvedTeaImg;
     }
@@ -135,23 +133,16 @@ function extractGraphData(nestedJSON) {
       if (!englat) return;
 
       const resolvedHerbImg = resolveAssetUrl(h.herb_img, URLS.herbRoot, URLS.defaultHerb);
-
-      const flavors = [];
-      if (Array.isArray(h.flavor)) {
-        for (const f of h.flavor) {
-          const norm = normalizeFlavor(f);
-          if (norm && !flavors.includes(norm)) flavors.push(norm);
-        }
-      }
-
-      const nature = String(h.nature || "neutral").trim().toLowerCase();
+      const explicitFlavors = sanitizeFlavors(h.flavor, false);
+      const nature = normalizeNature(h.nature);
 
       if (!herbMap.has(englat)) {
         herbMap.set(englat, {
           englat,
           nature,
           herbImg: resolvedHerbImg,
-          flavors,
+          flavors: explicitFlavors.length ? explicitFlavors : ["sweet"],
+          hasExplicitFlavors: explicitFlavors.length > 0,
           teaNames: new Set(),
         });
       }
@@ -160,8 +151,9 @@ function extractGraphData(nestedJSON) {
       if (herbEntry.herbImg === URLS.defaultHerb && String(h.herb_img || "").trim()) {
         herbEntry.herbImg = resolvedHerbImg;
       }
-      if (!herbEntry.flavors.length && flavors.length) {
-        herbEntry.flavors = flavors;
+      if (!herbEntry.hasExplicitFlavors && explicitFlavors.length) {
+        herbEntry.flavors = explicitFlavors;
+        herbEntry.hasExplicitFlavors = true;
       }
       herbEntry.teaNames.add(teaName);
 
@@ -172,6 +164,7 @@ function extractGraphData(nestedJSON) {
         teaEntry.herbItems.set(englat, {
           englat,
           nature: herbEntry.nature,
+          flavors: herbEntry.flavors,
           isDefault: parsed.isDefault,
           num: parsed.isDefault ? 0 : parsed.num,
           rawLabel: parsed.raw,
@@ -210,6 +203,7 @@ function extractGraphData(nestedJSON) {
 
       const herbEntry = herbMap.get(it.englat);
       const nature = herbEntry?.nature || it.nature;
+      const flavors = herbEntry?.flavors || it.flavors || ["sweet"];
       const isDefault = it.isDefault || proportion === null;
 
       links.push({
@@ -225,6 +219,7 @@ function extractGraphData(nestedJSON) {
       return {
         englat: it.englat,
         nature,
+        flavors,
         isDefault,
         proportion,
         arcProp,
@@ -240,6 +235,7 @@ function extractGraphData(nestedJSON) {
     });
 
     teas.push({
+      id: teaEntry.id,
       name: teaEntry.name,
       teaImg: teaEntry.teaImg,
       herbCount: items.length,
@@ -251,7 +247,7 @@ function extractGraphData(nestedJSON) {
     englat: d.englat,
     nature: d.nature,
     herbImg: d.herbImg,
-    flavors: d.flavors,
+    flavors: sanitizeFlavors(d.flavors),
     count: d.teaNames.size,
     teas: Array.from(d.teaNames),
   }));

@@ -2,9 +2,9 @@
   display: block;
   width: 100%;
   font-family: "Barlow Semi Condensed", sans-serif;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 300;
-  color: #000;
+  background: #E5D6BE;
 }
 
 *,
@@ -24,18 +24,17 @@
 
 .scrolly-track {
   position: relative;
-  height: 560vh;
+  height: 1380vh;
 }
-
 .sticky-stage {
   position: sticky;
-  top: 5vh;
+  top: 0;
   width: 100%;
-  min-height: 70vh;
+  height: 100vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
 }
 
 .baizigui-ctn {
@@ -69,13 +68,13 @@
   flex-wrap: wrap;
   gap: 14px;
   margin: 0 auto 8px;
+  transform: translateY(100px)
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
 }
 
 .legend-swatch {
@@ -84,13 +83,59 @@
   display: inline-block;
 }
 
-/* Frame 0: Cabinet Drawers */
+/* Stage 0: Intro Featured Teas (3 + 2) & Fixed Surrounding Herbs */
+.intro-teas-layer{
+  pointer-events: none;
+}
+
+.intro-tea-node {
+  cursor: default;
+  transition: opacity 0.16s ease;
+}
+
+.intro-herb-clone {
+  cursor: default;
+  transition: opacity 0.16s ease;
+}
+.intro-herb-label {
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.intro-tea-side-meta {
+  text-anchor: start;
+  pointer-events: none;
+}
+
+.intro-herb-label-left {
+  text-anchor: end;
+}
+
+.intro-herb-label-right {
+  text-anchor: start;
+}
+
+.intro-tea-title {
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* Cabinet Drawers */
 .herb-drawer {
   cursor: pointer;
 }
 
 .drawer-face {
   pointer-events: all;
+}
+
+.drawer-face.is-photo-circle {
+  fill: transparent;
+  stroke: rgba(60, 52, 42, 0.22);
+  stroke-width: 1px;
+}
+.herb-node-img {
+  pointer-events: none;
 }
 
 .brass-plate {
@@ -108,29 +153,24 @@
 }
 
 .drawer-label {
-  fill: #000;
   text-anchor: start;
   dominant-baseline: hanging;
   pointer-events: none;
 }
 
-/* Frame 1: Flavor Axes & Rulers */
+/* Flavor Axes & Rulers */
 .flavor-axes-layer,
 .flavor-ruler-layer {
-pointer-events: none;
+  pointer-events: none;
 }
 
 .flavor-axes-layer {
-opacity: 0;
+  opacity: 0;
 }
 
 .flavor-cluster-title {
-text-transform: capitalize;
-letter-spacing: 0.03em;
-paint-order: stroke;
-stroke: rgba(255, 255, 255, 0.82);
-stroke-width: 3px;
-stroke-linejoin: round;
+  text-anchor: middle;
+  pointer-events: none;
 }
 
 .flavor-group-dotted-circle {
@@ -148,12 +188,7 @@ stroke-linejoin: round;
   stroke-dasharray: 2 3;
 }
 
-.flavor-cluster-group.is-highlight-flavor .flavor-cluster-title {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Frame 2: Tea-Herb Network */
+/* Tea-Herb Network */
 .network-links-layer,
 .network-teas-layer {
   opacity: 0;
@@ -185,9 +220,9 @@ stroke-linejoin: round;
 }
 
 .tea-circle-bg {
-  fill: #fff;
-  stroke: rgba(0, 0, 0, 0.22);
-  stroke-width: 1px;
+  fill: transparent;
+  /* stroke: rgba(0, 0, 0, 0.22);
+  stroke-width: 1px; */
   pointer-events: all;
 }
 
@@ -206,40 +241,7 @@ stroke-linejoin: round;
   opacity: 0.2;
 }
 
-/* Stage 3: Flavor-Grouped Tea-Herb Network Layer */
-.sankey-flow-layer {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.flavor-net-link {
-  fill: none;
-  stroke-linecap: round;
-  opacity: 0.45;
-  transition: opacity 0.15s ease;
-}
-
-.flavor-net-link.is-dimmed {
-  opacity: 0.06;
-}
-
-.flavor-net-link.is-active {
-  opacity: 0.92;
-}
-
-.flavor-net-group-label {
-  fill: #000;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: capitalize;
-  letter-spacing: 0.03em;
-  paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.85);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-
-/* Frame 5 (Stage 4): Beeswarm-Donut Nature Score */
+/* Beeswarm-Donut Nature Score */
 .beeswarm-donut-layer {
   opacity: 0;
   pointer-events: none;
@@ -267,17 +269,6 @@ stroke-linejoin: round;
   stroke-width: 1px;
 }
 
-.beeswarm-tick-num {
-  fill: #111;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.beeswarm-tick-sub {
-  fill: rgba(0, 0, 0, 0.65);
-  font-size: 10px;
-}
-
 .beeswarm-tea-node {
   cursor: grab;
   transition: opacity 0.16s ease;
@@ -288,118 +279,26 @@ stroke-linejoin: round;
 }
 
 .beeswarm-drop-line {
-  stroke: #7a231d;
+  stroke: #000000;
   stroke-width: 1.25px;
   stroke-dasharray: 2 2;
 }
 
 .beeswarm-drop-dot {
-  fill: #7a231d;
-}
-
-/* Frame 6 (Stage 5): Ridgeline Flavor Score Chart */
-.ridgeline-flavor-layer {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.ridgeline-axis-group {
-  pointer-events: none;
-}
-
-.ridgeline-grid-line {
-  stroke: rgba(0, 0, 0, 0.12);
-  stroke-width: 1px;
-  stroke-dasharray: 2 3;
-}
-
-.ridgeline-x-label {
-  fill: #111;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: capitalize;
-}
-
-.ridgeline-axis-title {
-  fill: rgba(0, 0, 0, 0.65);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.ridgeline-row {
-  cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-
-.ridgeline-row.is-dimmed {
-  opacity: 0.18;
-}
-
-.ridgeline-baseline {
-  stroke: rgba(0, 0, 0, 0.16);
-  stroke-width: 0.8px;
-}
-
-.ridgeline-area {
-  fill-opacity: 0.42;
-  transition: fill-opacity 0.15s ease;
-}
-
-.ridgeline-row.is-active .ridgeline-area {
-  fill-opacity: 0.78;
-}
-
-.ridgeline-stroke {
-  fill: none;
-  stroke-width: 1.6px;
-}
-
-.ridgeline-row.is-active .ridgeline-stroke {
-  stroke-width: 2.3px;
-}
-
-.ridgeline-tea-label {
-  fill: #1a1a1a;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.ridgeline-row.is-active .ridgeline-tea-label {
-  font-weight: 700;
-  fill: #7a231d;
-}
-
-.ridgeline-point-pct {
-  fill: #222;
-  font-size: 9.5px;
-  font-weight: 700;
-  opacity: 0;
-  paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.9);
-  stroke-width: 2.5px;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-.ridgeline-row.is-active .ridgeline-point-pct {
-  opacity: 1;
+  fill: #000000;
 }
 
 /* Tooltip */
 .herb-tooltip {
   position: absolute;
-  z-index: 20;
+  z-index: 30;
   pointer-events: none;
   opacity: 0;
-  width: 210px;
+  width: 150px;
   padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.272);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
-  color: #000;
+  border-radius: 5px;
+  background: rgb(255, 255, 255);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.058);
   transition: opacity 0.15s ease;
 }
 
@@ -417,7 +316,6 @@ stroke-linejoin: round;
 }
 
 .tt-title {
-  font-weight: 600;
   margin-bottom: 4px;
 }
 
@@ -431,7 +329,7 @@ stroke-linejoin: round;
   overflow: hidden;
 }
 
-/* Frame 6 (Stage 5): Vertical Tea Flavor Smoke-Plume Chart */
+/* Vertical Tea Flavor Smoke-Plume Chart */
 .ridgeline-flavor-layer {
   opacity: 0;
   pointer-events: none;
@@ -439,6 +337,11 @@ stroke-linejoin: round;
 
 .ridgeline-axis-group {
   pointer-events: none;
+}
+
+.ridgeline-axis-title {
+  font-size: 10px;
+  fill: #5a4f42;
 }
 
 .ridgeline-y-row {
@@ -460,10 +363,9 @@ stroke-linejoin: round;
 }
 
 .ridgeline-y-flavor {
-  fill: #1a1a1a;
-  font-size: 12px;
-  font-weight: 600;
   text-transform: capitalize;
+  text-anchor: end;
+  dominant-baseline: middle;
 }
 
 .ridgeline-y-row.is-active .ridgeline-y-flavor {
@@ -471,14 +373,6 @@ stroke-linejoin: round;
   font-weight: 700;
 }
 
-.ridgeline-axis-title {
-  fill: rgba(0, 0, 0, 0.62);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-/* Vertical Tea Smoke Plumes */
 .ridgeline-tea-plume {
   cursor: pointer;
   transition: opacity 0.16s ease;
@@ -486,6 +380,10 @@ stroke-linejoin: round;
 
 .ridgeline-tea-plume.is-dimmed {
   opacity: 0.22;
+}
+
+.ridgeline-col-hitbox {
+  fill: transparent;
 }
 
 .plume-thin-link {
@@ -521,13 +419,10 @@ stroke-linejoin: round;
 }
 
 .plume-node-pct {
-  fill: #1f1a17;
-  font-size: 9.5px;
-  font-weight: 700;
   opacity: 0;
-  paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.92);
   stroke-width: 2.5px;
+  text-anchor: start;
+  dominant-baseline: middle;
   transition: opacity 0.15s ease;
 }
 
@@ -536,13 +431,204 @@ stroke-linejoin: round;
 }
 
 .ridgeline-x-tea-label {
-  fill: #222;
-  font-size: 10px;
-  font-weight: 500;
+  pointer-events: none;
+  text-anchor: end;
+  dominant-baseline: hanging;
+}
+
+/* Frame Text Boxes */
+.frame-textbox {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  max-width: min(540px, 82vw);
+  opacity: 0;
+  display: none;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.frame-textbox--top {
+  top: -5vh;
+}
+
+#frame6TopBox{
+  top: -20vh;
+}
+
+.frame-textbox--60vh {
+  top: 60vh;
+}
+
+.herb-drawer.is-step-dimmed {
+  opacity: 0.18;
+}
+
+.herb-drawer.is-step-highlighted .drawer-face {
+  stroke: #7a231d;
+  stroke-width: 2px;
+}
+
+/* Unified Fade-Only Dimming Across All Frames (No Border Marks) */
+.herb-drawer,
+.tea-node,
+.beeswarm-tea-node,
+.ridgeline-tea-plume,
+.ridgeline-y-row,
+.tea-herb-link {
+  transition: opacity 0.2s ease;
+}
+
+.herb-drawer.is-dimmed,
+.herb-drawer.is-step-dimmed,
+.tea-node.is-dimmed,
+.tea-node.is-step-dimmed,
+.beeswarm-tea-node.is-dimmed,
+.beeswarm-tea-node.is-step-dimmed,
+.ridgeline-tea-plume.is-dimmed {
+  opacity: 0.28 !important;
+}
+
+.ridgeline-y-row.is-dimmed {
+  opacity: 0.35;
+}
+
+.tea-herb-link.is-dimmed,
+.tea-herb-link.is-step-dimmed {
+  opacity: 0.08 !important;
+}
+
+.tea-herb-link.is-active,
+.tea-herb-link.is-step-highlighted {
+  opacity: 0.85;
+}
+
+.intro-herb-label {
+  dominant-baseline: middle;
   pointer-events: none;
 }
 
-.ridgeline-tea-plume.is-active .ridgeline-x-tea-label {
-  fill: #7a231d;
-  font-weight: 700;
+.intro-tea-desc-fo {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.intro-tea-textbox {
+  text-align: center;
+  pointer-events: none;
+}
+
+
+
+/* Frame 1.5 (p = 1) & Frame 4 (p = 5): Tight 5:1 3-Column Vertical Tea Carousel */
+.tea-credits-viewport {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  aspect-ratio: 5 / 1;
+  overflow: hidden;
+  z-index: 15;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 16%,
+    #000 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 16%,
+    #000 84%,
+    transparent 100%
+  );
+}
+
+.tea-credits-viewport.is-interactive {
+  pointer-events: auto;
+}
+
+.tea-credits-track {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 12px;
+  row-gap: 1px;
+  width: 100%;
+  will-change: transform;
+}
+
+.tea-credit-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px 3px;
+  line-height: 1.05;
+}
+
+.tea-credits-viewport.is-interactive .tea-credit-item {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: opacity 0.16s ease, background-color 0.16s ease;
+}
+
+.tea-credits-viewport.is-interactive .tea-credit-item:hover {
+  background: rgba(58, 49, 37, 0.09);
+}
+
+.tea-credit-item.is-dimmed {
+  opacity: 0.2;
+}
+
+.tea-credit-img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  background: transparent;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.tea-credit-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Cabinet Backdrop Images (Bridge bk1 & Cabinet bk2) */
+.cabinet-bg-layer,
+.cabinet-bk-img {
+  pointer-events: none;
+}
+
+.tea-credits-viewport.is-interactive {
+  pointer-events: auto;
+}
+
+.tea-credits-viewport.is-interactive .tea-credit-item {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: opacity 0.18s ease, background-color 0.18s ease;
+}
+
+.tea-credits-viewport.is-interactive .tea-credit-item:hover {
+  background: rgba(58, 49, 37, 0.08);
+}
+
+.tea-credit-item.is-dimmed {
+  opacity: 0.24;
+}
+
+/* Connected herb names shown when hovering a tea in the top carousel */
+.herb-drawer.is-tea-connected .drawer-label,
+.herb-drawer.is-step-highlighted .drawer-label {
+  fill: #1f1912;
+  paint-order: stroke;
+  stroke: rgba(245, 241, 232, 0.88);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
 }

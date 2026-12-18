@@ -9,21 +9,21 @@ export const URLS = {
   teaRoot: `${REMOTE_BASE}/image/tea/`,
   defaultHerb: `${REMOTE_BASE}/image/herb/herb_dft.png`,
   defaultTea: `${REMOTE_BASE}/image/tea/tea_dft.png`,
+  cabBk1: `${REMOTE_BASE}/image/tradi_cab_bk1.png`, // or `${ASSET_ROOT}/image/tradi_cab_bk1.png` if URLS uses a full base URL
+  cabBk2: `${REMOTE_BASE}/image/tradi_cab_bk2.png`,
 };
 
 export const TEA_CIRCLE_RADIUS = 15;
 
 export const NATURE_CONFIG = [
-  { key: "strongly cold", label: "Strongly Cold (大寒)", color: "#3b6e9c" },
-  { key: "cold",          label: "Cold (寒)",            color: "#588bae" },
-  { key: "slightly cold", label: "Slightly Cold (微寒)", color: "#76a8bd" },
-  { key: "cool",          label: "Cool (凉)",            color: "#8fc0b5" },
-  { key: "slightly cool", label: "Slightly Cool (微凉)", color: "#add1c3" },
-  { key: "neutral",       label: "Neutral (平)",         color: "#d4c29a" },
-  { key: "slightly warm", label: "Slightly Warm (微温)", color: "#e3a871" },
-  { key: "warm",          label: "Warm (温)",            color: "#d97854" },
-  { key: "hot",           label: "Hot (热)",             color: "#c44d42" },
-  { key: "strongly hot",  label: "Strongly Hot (大热)",  color: "#9e2f2b" },
+  { key: "strongly cold", label: "Strongly Cold (大寒)", color: "rgba(30, 92, 199, 0.9)" },
+  { key: "cold",          label: "Cold (寒)",            color: "rgba(2, 93, 158, 0.9)" },
+  { key: "slightly cold", label: "Slightly Cold (微寒)", color: "rgba(40, 153, 191, 0.9)" },
+  { key: "cool",          label: "Cool (凉)",            color: "rgba(86, 184, 208, 0.9)" },
+  // { key: "slightly cool", label: "Slightly Cool (微凉)", color: "#B7D7D8" },
+  { key: "neutral",       label: "Neutral (平)",         color: "rgba(222, 213, 192, 0.9)" },
+  { key: "slightly warm", label: "Slightly Warm (微温)", color: "rgba(250, 155, 123, 0.9)" },
+  { key: "warm",          label: "Warm (温)",            color: "rgba(197, 84, 88, 0.9)" },
 ];
 
 export const NATURE_ORDER = new Map(NATURE_CONFIG.map((d, i) => [d.key, i]));
@@ -32,34 +32,63 @@ export const natureColorScale = d3
   .scaleOrdinal()
   .domain(NATURE_CONFIG.map((d) => d.key))
   .range(NATURE_CONFIG.map((d) => d.color))
-  .unknown("#b8ae9c");
+  .unknown("#DED5C0");
 
 export const FLAVOR_ORDER = [
-  "sweet",
   "sour",
+  "sweet",
   "bitter",
-  "salty",
-  "bland",
   "pungent",
-  "astringent",
+  "salty",
 ];
 
-export const SEASON_MAP = {
-  "立春": "Beginning of Spring", "雨水": "Rain Water", "惊蛰": "Waking of Insects",
-  "春分": "Spring Equinox", "清明": "Pure Brightness", "谷雨": "Grain Rain",
-  "立夏": "Beginning of Summer", "小满": "Grain Full", "芒种": "Grain in Ear",
-  "夏至": "Summer Solstice", "小暑": "Slight Heat", "大暑": "Great Heat",
-  "立秋": "Beginning of Autumn", "处暑": "Limit of Heat", "白露": "White Dew",
-  "秋分": "Autumnal Equinox", "寒露": "Cold Dew", "霜降": "Descent of Frost",
-  "立冬": "Beginning of Winter", "小雪": "Slight Snow", "大雪": "Great Snow",
-  "冬至": "Winter Solstice", "小寒": "Slight Cold", "大寒": "Great Cold",
+export const MAX_MORPH_P = 8;
+
+export const PHASE_TO_BOX_ID = {
+  f1_top: "frame1TopBox",
+  f_tealist_top: "frameTeaListTopBox", // optional text box if present in HTML
+  f2_top: "frame2TopBox",
+  f2_sweet_bitter: "frame2SweetBitterBox",
+  between_flavor_cabinet: "frameBetweenFlavorCabinetBox",
+  f3_top: "frame3TopBox",
+  f3_top20: "frame3Top20Box",
+  f3_top1: "frame3Top1Box",
+  f4_top: "frame4TopBox",
+  f4_tea_141: "frame4Tea141Box",
+  f4_tea_17: "frame4Tea17Box",
+  between_network_donut: "frameBetweenNetworkDonutBox",
+  f5_top: "frame5TopBox",
+  f5_tea_141: "frame5Tea141Box",
+  f6_top: "frame6TopBox",
 };
 
-export const GROUP_MAP = {
-  "清热解表": "Heat-Clearing and Exterior-Releasing",
-  "肺系化痰止咳": "Phlegm-Resolving and Cough-Relieving",
-  "脾胃消食导滞": "Digestion-Promoting and Stagnation-Removing",
-  "肝胆气血调经": "Qi-Blood and Menstruation-Regulating",
-  "滋阴补益": "Yin-Nourishing and Deficiency-Tonifying",
-  "安神平肝定惊": "Mind-Calming, Liver-Pacifying, and Convulsion-Relieving",
+export const STAGE_WINDOWS = [
+  { name: "intro", min: -0.1, max: 0.25 },
+  { name: "teaList", min: 0.75, max: 1.25 },
+  { name: "flavor", min: 1.75, max: 2.25 },
+  { name: "betweenFlavorCabinet", min: 2.75, max: 3.25 },
+  { name: "cabinet", min: 3.75, max: 4.25 },
+  { name: "network", min: 4.75, max: 5.25 },
+  { name: "betweenNetworkDonut", min: 5.75, max: 6.25 },
+  { name: "beeswarm", min: 6.75, max: 7.25 },
+  { name: "ridgeline", min: 7.75, max: 8.1 },
+];
+
+export const GOLDEN_ANGLE = 2.399963229728653;
+
+export const HIGHLIGHT_FLAVORS = new Set(["sweet", "bitter"]);
+
+// Exact 8-stop mapping (-5 Strongly Cold -> +2 Warm) matching NATURE_CONFIG legend swatches
+export const TEA_SMOKE_COLOR = d3
+  .scaleLinear()
+  .domain([-5, -4, -3, -2, -1, 0, 1, 2])
+  .range(NATURE_CONFIG.map((d) => d.color))
+  .clamp(true);
+
+export const FLAVOR_4_3_POSITIONS = {
+  sweet:   { x: 0.27, y: 0.26 },
+  bitter:  { x: 0.73, y: 0.26 },
+  sour:    { x: 0.19, y: 0.74 },
+  salty:   { x: 0.50, y: 0.80 },
+  pungent: { x: 0.81, y: 0.74 },
 };

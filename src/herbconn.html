@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
@@ -9,14 +10,59 @@
   <meta http-equiv='pragma' content='no-cache'>
   <!-- <title>Graphics Embed | SCMP</title> -->
 </head>
+
 <body>
   <section class="baizigui-wrapper">
     <div id="scrollyTrack" class="scrolly-track">
       <div id="stickyStage" class="sticky-stage">
         <div id="baiziguiLegend" class="baizigui-legend"></div>
-        <div id="baiziguiCtn" class="baizigui-ctn"></div>
+        <div id="baiziguiCtn" class="baizigui-ctn">
+          <div id="frame1TopBox" class="frame-textbox frame-textbox--top">In southern China’s hot, humid Lingnan climate, the body easily builds up excess "heat" (Yang) and dampness. For generations, locals have turned to street-side herbal tea shops to restore Yin-Yang balance—one bowl at a time. Some brews are sharply bitter; others taste like sweet juice.
+          <br/><br/><strong>Five classics anchor the menu:</strong></div>
+          <div id="frameTeaListTopBox" class="frame-textbox frame-textbox--top"><strong>Looking inside those five pots raises a bigger question: out of hundreds of Chinese herbs, how do makers decide what goes together?</strong> <br/><br/>To find out, we paired a widely published Cantonese herbal tea menu with Traditional Chinese Medicine (TCM) databases from HKBU (Hong Kong Baptist University), PolyU (Hong Kong Polytechnic University), and BUCM (Beijing University of Chinese Medicine), building a dataset of over 200 herbs across 147 popular teas.</div>
+
+          <div id="frame2TopBox" class="frame-textbox frame-textbox--top"><strong>Flavor is a functional signal—five main groups (with two sub-notes): bitter, sweet (plus bland), pungent, sour (plus astringent), and salty.</strong> <br/><br/>Bitter and sweet dominate the dataset. Bitter herbs clear heat and dry excess dampness; sweet herbs moisten dryness, replenish energy, and take the edge off harshness, often paired with bland notes to flush out extra fluid. <br/>Supporting flavors fill narrower roles: pungent disperses and moves circulation to push out surface chills, sour (and astringent) holds fluids in and curbs sweating, and salty softens hard lumps while guiding cooling downward.</div>
+          <div id="frame2SweetBitterBox" class="frame-textbox frame-textbox--60vh">Many herbs also carry two flavors at once—such as bitter-sweet or pungent-bitter. In TCM, a dual-flavor herb multitasks. For instance, a pungent-bitter leaf, for instance, can push trapped surface heat outward (pungent) while draining internal heat downward (bitter). Chrysanthemum is both sweet and bitter—meaning it clears heat without drying out the body.</div>
+
+          <div id="frameBetweenFlavorCabinetBox" class="frame-textbox frame-textbox--top"><strong>Opening the Herbal Cabinet. </strong> <br/><br/>Not every herb gets equal screen time. Ranked by how often they appear across all 147 recipes, a clear core of staples leads—headed by licorice root (in over 24% of recipes) and rehmannia root, followed by Japanese honeysuckle flower, glabrous greenbrier rhizome, and chrysanthemum.</div>
+
+          <div id="frame3TopBox" class="frame-textbox frame-textbox--top">Taste alone doesn't explain that lineup; recipes also rely on thermal nature to pull the body back toward Yin-Yang balance. In TCM, nature describes how the body reacts—like chili making you sweat or peppermint feeling crisp—across a spectrum from strongly cold, cold, slightly cold, and cool to neutral, slightly warm, and warm.</div>
+          <div id="frame3Top20Box" class="frame-textbox frame-textbox--top">Coloring the frequency chart by nature reveals a strong tilt: nearly all of the top 20 most-used herbs are cold or cool, acting as natural air conditioning against Lingnan heat. </div>
+          <div id="frame3Top1Box" class="frame-textbox frame-textbox--top">The exception at #1 is licorice root (Gan Cao / 甘草), a neutral, slightly sweet "peacemaker" that appears across both bitter cooling pots and warming blends to buffer the stomach and soften bitterness.</div>
+
+          <div id="frame4TopBox" class="frame-textbox frame-textbox--top">Mapping every tea to its ingredients shows how unevenly recipes are built. Most everyday teas sit near the edges with three to six herbs aimed at one complaint.</div>
+          <div id="frame4Tea141Box" class="frame-textbox frame-textbox--top"><strong>Two cups pull far more lines: 24-Flavors (Ya Sei Mei) and Noon Tea (Wushicha / 午時茶). </strong> <br/><br/>Because street-side and home teas are usually self-selected rather than prescribed for one patient, multi-herb formulas cast a wider net. 24-Flavors packs over two dozen cooling, damp-draining roots, barks, and leaves for general heatiness and fatigue; </div>
+          <div id="frame4Tea17Box" class="frame-textbox frame-textbox--top">Wushicha gathers nearly twenty warming, aromatic, and digestive herbs for "summer colds"—chills from rain or air-conditioning after overheating, often paired with an upset stomach.</div>
+
+          <div id="frameBetweenNetworkDonutBox" class="frame-textbox frame-textbox--top">Ingredient lists only tell half the story—a pinch doesn't weigh like a handful. <strong>Traditional formulas divide labor through Jun-Chen-Zuo-Shi (君臣佐使):</strong> <br/><br/>
+          Lead (Jun / 君): The heaviest share, tackling the main heat or dampness problem.<br/>
+          Helper (Chen / 臣): Medium doses that reinforce the lead or cover secondary symptoms.<br/>
+          Balancer (Zuo / 佐): Smaller shares of milder or slightly warm herbs that restrain harsh cooling.<br/>
+          Harmonizer (Shi / 使): A light finishing touch that keeps the formula cohesive.<br/>
+          <br/><br/>
+          To compare recipes' overall thermal pull, we scored each herb's nature (from -3 for cold to +2 for warm) and weighted it by recipe share to calculate a Nature Score. 
+          </div>
+
+          <div id="frame5TopBox" class="frame-textbox frame-textbox--top">Laid out from coldest to warmest, most Cantonese teas sit on the cooling side, while outliers like Wushicha lean warm. </div>
+          <div id="frame5Tea141Box" class="frame-textbox frame-textbox--top">Look at the donut rings, though, and a practical rule holds: almost no tea is 100% cold or 100% bitter; even fierce cooling blends keep neutral or slightly warm herbs in the mix to protect the stomach.</div>
+
+          <div id="frame6TopBox" class="frame-textbox frame-textbox--top">Thermal nature and taste often move together—cold herbs lean bitter, warmer ones lean sweet. We weighted each recipe's ingredients to map its flavor mix and colored every ribbon by its Nature Score. <br/><br/>
+          The chart immediately tests a classic Cantonese saying: <strong>liang yao ku kou (良藥苦口), "good medicine tastes bitter."</strong> In Lingnan's hot, humid climate, many people assume a cooling tea (liangcha) only works if it is freezing cold and painfully bitter.<br/><br/>
+          Yet pure-bitter ribbons are rare. Even heavy hitters like 24-Flavors and Wushicha usually braid four or five flavors together—using sweet and bland notes to protect fluids—because chasing maximum bitterness when you aren't overheated can backfire, leaving digestion sluggish and energy lower.
+</div>
+
+          <div id="herbTooltip" class="herb-tooltip">
+            <!-- <div class="tt-img-wrap"><img id="ttImg" class="tt-img" src="" alt="" /></div> -->
+            <div id="ttTitle" class="tt-title"></div>
+            <div id="ttRowFlavor" class="tt-row">Flavor: <strong id="ttValFlavor"></strong></div>
+            <div id="ttRowNature" class="tt-row">Nature: <strong id="ttValNature"></strong></div>
+            <div id="ttRowUsage" class="tt-row">Usage: <strong id="ttValUsage"></strong></div>
+            <div id="ttRowProportion" class="tt-row">Herb proportion: <strong id="ttValProportion"></strong></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
 </body>
+
 </html>
