@@ -9,24 +9,29 @@ export const URLS = {
   teaRoot: `${REMOTE_BASE}/image/tea/`,
   defaultHerb: `${REMOTE_BASE}/image/herb/herb_dft.png`,
   defaultTea: `${REMOTE_BASE}/image/tea/tea_dft.png`,
-  cabBk1: `${REMOTE_BASE}/image/tradi_cab_bk1.png`, // or `${ASSET_ROOT}/image/tradi_cab_bk1.png` if URLS uses a full base URL
-  cabBk2: `${REMOTE_BASE}/image/tradi_cab_bk2.png`,
+  cabBk: `${REMOTE_BASE}/image/tradi_cab_bk.png`,
+  cabSqr: `${REMOTE_BASE}/image/cab_sqr.png`,
 };
 
-export const TEA_CIRCLE_RADIUS = 15;
+export const CABINET_PADDING = 32;
+export const CABINET_UNCOLORED_FILL = "rgba(214, 198, 174, 0.45)";
 
 export const NATURE_CONFIG = [
-  { key: "strongly cold", label: "Strongly Cold (大寒)", color: "rgba(30, 92, 199, 0.9)" },
-  { key: "cold",          label: "Cold (寒)",            color: "rgba(2, 93, 158, 0.9)" },
-  { key: "slightly cold", label: "Slightly Cold (微寒)", color: "rgba(40, 153, 191, 0.9)" },
-  { key: "cool",          label: "Cool (凉)",            color: "rgba(86, 184, 208, 0.9)" },
-  // { key: "slightly cool", label: "Slightly Cool (微凉)", color: "#B7D7D8" },
-  { key: "neutral",       label: "Neutral (平)",         color: "rgba(222, 213, 192, 0.9)" },
-  { key: "slightly warm", label: "Slightly Warm (微温)", color: "rgba(250, 155, 123, 0.9)" },
-  { key: "warm",          label: "Warm (温)",            color: "rgba(197, 84, 88, 0.9)" },
+  { key: "strongly cold", score: -4, short: "Strongly Cold", label: "Strongly Cold (大寒)", color: "#324355" },
+  { key: "cold",          score: -3, short: "Cold",          label: "Cold (寒)",            color: "#025D9E" },
+  { key: "slightly cold", score: -2, short: "Slightly Cold", label: "Slightly Cold (微寒)", color: "#289ABF" },
+  { key: "cool",          score: -1, short: "Cool",          label: "Cool (凉)",            color: "#56B8D0" },
+  { key: "neutral",       score:  0, short: "Neutral",       label: "Neutral (平)",         color: "#B6AC77" },
+  { key: "slightly warm", score:  1, short: "Slightly Warm", label: "Slightly Warm (微温)", color: "#D78E32" },
+  { key: "warm",          score:  2, short: "Warm",          label: "Warm (温)",            color: "#C55458" },
 ];
 
+export const MIN_NATURE_SCORE = NATURE_CONFIG[0].score;
+export const MAX_NATURE_SCORE = NATURE_CONFIG[NATURE_CONFIG.length - 1].score;
+
 export const NATURE_ORDER = new Map(NATURE_CONFIG.map((d, i) => [d.key, i]));
+export const NATURE_SCORE_BY_KEY = new Map(NATURE_CONFIG.map((d) => [d.key, d.score]));
+export const SCORE_TO_NATURE_LABEL = new Map(NATURE_CONFIG.map((d) => [d.score, d.short]));
 
 export const natureColorScale = d3
   .scaleOrdinal()
@@ -34,61 +39,54 @@ export const natureColorScale = d3
   .range(NATURE_CONFIG.map((d) => d.color))
   .unknown("#DED5C0");
 
-export const FLAVOR_ORDER = [
-  "sour",
-  "sweet",
-  "bitter",
-  "pungent",
-  "salty",
-];
+export const TEA_SMOKE_COLOR = d3
+  .scaleLinear()
+  .domain(NATURE_CONFIG.map((d) => d.score))
+  .range(NATURE_CONFIG.map((d) => d.color))
+  .clamp(true);
 
-export const MAX_MORPH_P = 8;
+export const FLAVOR_ORDER = ["sour", "sweet", "bitter", "pungent", "salty"];
+export const HIGHLIGHT_FLAVORS = new Set(["sweet", "bitter"]);
+
+export const FLAVOR_4_3_POSITIONS = {
+  sweet:   { x: 0.27, y: 0.27 },
+  bitter:  { x: 0.73, y: 0.27 },
+  sour:    { x: 0.18, y: 0.76 },
+  salty:   { x: 0.50, y: 0.80 },
+  pungent: { x: 0.82, y: 0.76 },
+};
+
+export const GOLDEN_ANGLE = 2.399963229728653;
+export const MAX_MORPH_P = 9;
 
 export const PHASE_TO_BOX_ID = {
   f1_top: "frame1TopBox",
-  f_tealist_top: "frameTeaListTopBox", // optional text box if present in HTML
-  f2_top: "frame2TopBox",
-  f2_sweet_bitter: "frame2SweetBitterBox",
-  between_flavor_cabinet: "frameBetweenFlavorCabinetBox",
+  f_tealist_top: "frameTeaListTopBox",
+  between_cloud_cabinet: "frameBetweenFlavorCabinetBox",
   f3_top: "frame3TopBox",
   f3_top20: "frame3Top20Box",
   f3_top1: "frame3Top1Box",
+  f2_top: "frame2TopBox",
+  f2_sweet_bitter: "frame2SweetBitterBox",
   f4_top: "frame4TopBox",
   f4_tea_141: "frame4Tea141Box",
   f4_tea_17: "frame4Tea17Box",
   between_network_donut: "frameBetweenNetworkDonutBox",
   f5_top: "frame5TopBox",
   f5_tea_141: "frame5Tea141Box",
+  between_donut_ribbon: "frameBetweenDonutRibbonBox",
   f6_top: "frame6TopBox",
 };
 
 export const STAGE_WINDOWS = [
   { name: "intro", min: -0.1, max: 0.25 },
   { name: "teaList", min: 0.75, max: 1.25 },
-  { name: "flavor", min: 1.75, max: 2.25 },
-  { name: "betweenFlavorCabinet", min: 2.75, max: 3.25 },
-  { name: "cabinet", min: 3.75, max: 4.25 },
+  { name: "cabinetPlain", min: 1.75, max: 2.25 },
+  { name: "cabinet", min: 2.75, max: 3.25 },
+  { name: "flavor", min: 3.75, max: 4.25 },
   { name: "network", min: 4.75, max: 5.25 },
   { name: "betweenNetworkDonut", min: 5.75, max: 6.25 },
   { name: "beeswarm", min: 6.75, max: 7.25 },
-  { name: "ridgeline", min: 7.75, max: 8.1 },
+  { name: "betweenDonutRibbon", min: 7.75, max: 8.25 },
+  { name: "ridgeline", min: 8.75, max: 9.1 },
 ];
-
-export const GOLDEN_ANGLE = 2.399963229728653;
-
-export const HIGHLIGHT_FLAVORS = new Set(["sweet", "bitter"]);
-
-// Exact 8-stop mapping (-5 Strongly Cold -> +2 Warm) matching NATURE_CONFIG legend swatches
-export const TEA_SMOKE_COLOR = d3
-  .scaleLinear()
-  .domain([-5, -4, -3, -2, -1, 0, 1, 2])
-  .range(NATURE_CONFIG.map((d) => d.color))
-  .clamp(true);
-
-export const FLAVOR_4_3_POSITIONS = {
-  sweet:   { x: 0.27, y: 0.26 },
-  bitter:  { x: 0.73, y: 0.26 },
-  sour:    { x: 0.19, y: 0.74 },
-  salty:   { x: 0.50, y: 0.80 },
-  pungent: { x: 0.81, y: 0.74 },
-};

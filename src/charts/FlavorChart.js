@@ -1,292 +1,627 @@
 import * as d3 from "d3";
-import gsap from "gsap";
-import { FLAVOR_ORDER, FLAVOR_4_3_POSITIONS, HIGHLIGHT_FLAVORS } from "../constants.js";
+import {
+  FLAVOR_ORDER,
+  HIGHLIGHT_FLAVORS,
+  NATURE_ORDER,
+} from "../constants.js";
 import {
   clamp,
+  getViewportSize,
+  getGridSpan,
   sanitizeFlavors,
-  seedInCircularPod,
-  repelClusterCenters,
-  computeSweetOrBitterPod,
+  setSvgLayerState,
 } from "../utils.js";
 
-// Enlarged herb circle diameter (34px, up from 26px)
-const FLAVOR_CIRCLE_DIAMETER = 40;
+// Match cabinet square scale (1.0 = full cabinet drawer size); adaptively steps down only if needed
+const FLAVOR_SQUARE_SCALE = 1.0;
+const STAGE_PAD_X = 12;
+const STAGE_PAD_Y = 12;
 
-const resolveGroupKey = (flavors) => {
-  const list = sanitizeFlavors(flavors);
-  return list.includes("bitter") ? "bitter" : list[0];
-};
+function classifyFlavorBucket(flavors) {
+  const hasSweet = flavors.includes("sweet");
+  const hasBitter = flavors.includes("bitter");
+  const hasOther = flavors.some((f) => !HIGHLIGHT_FLAVORS.has(f));
 
-const getOtherFlavor = (flavors, anchor) => {
-  const list = sanitizeFlavors(flavors);
-  return (
-    list.find((f) => f !== anchor && f !== "sweet" && f !== "bitter") ||
-    list.find((f) => f !== anchor) ||
-    "sour"
-  );
-};
+  if (flavors.length === 1) {
+    return HIGHLIGHT_FLAVORS.has(flavors[0]) ? "top-pure" : "bot-pure";
+  }
+  if (hasSweet && hasBitter && !hasOther) {
+    return "top-sb";
+  }
+  if (hasSweet || hasBitter) {
+    return "mid-cross";
+  }
+  return "bot-double";
+}
 
-export function FlavorChart({ axesLayer, rulerLayer, onTick }) {
-  let width = 0;
-  let height = 0;
-  let nodeByKey = new Map();
-  let overlayBounds = new Map();
-  const flavorCenters = new Map();
-  let sim = null;
-  let isRunning = false;
-
-  function computeBalancedCenters(flavors, leaves) {
-    flavorCenters.clear();
-    const counts = d3.rollup(leaves, (v) => v.length, (l) => resolveGroupKey(l.data.flavors));
-
-    flavors.forEach((f) => {
-      const preset = FLAVOR_4_3_POSITIONS[f] || { x: 0.5, y: 0.76 };
-      const [minY, maxY] = HIGHLIGHT_FLAVORS.has(f)
-        ? [height * 0.20, height * 0.38]
-        : [height * 0.58, height * 0.86];
-
-      flavorCenters.set(f, {
-        flavor: f,
-        x: clamp(preset.x * width, width * 0.15, width * 0.85),
-        y: clamp(preset.y * height, minY, maxY),
-        count: counts.get(f) || 0,
-      });
-    });
-
-    repelClusterCenters(flavorCenters, width, height);
+function canPlaceStrict(x0, y0, side, gap, placed, bounds) {
+  if (
+    x0 < bounds.minX ||
+    x0 + side > bounds.maxX ||
+    y0 < bounds.minY ||
+    y0 + side > bounds.maxY
+  ) {
+    return false;
   }
 
-  function initSimulation(leaves) {
-    const side = FLAVOR_CIRCLE_DIAMETER;
-    const radius = side * 0.5;
-    const sorted = [...leaves].sort(
-      (a, b) =>
-        d3.ascending(resolveGroupKey(a.data.flavors), resolveGroupKey(b.data.flavors)) ||
-        d3.ascending(a.data.englat, b.data.englat)
-    );
+  const gx0 = x0 - gap;
+  const gy0 = y0 - gap;
+  const gx1 = x0 + side + gap;
+  const gy1 = y0 + side + gap;
 
-    const roleKeyFor = (grp, fl) =>
-      fl.length === 1
-        ? `${grp}:pure`
-        : fl.includes("sweet") && fl.includes("bitter")
-          ? `${grp}:sweet-bitter`
-          : `${grp}:other:${getOtherFlavor(fl, grp)}`;
+  for (let i = 0; i < placed.length; i++) {
+    const b = placed[i];
+    if (gx0 < b.x1 && gx1 > b.x0 && gy0 < b.y1 && gy1 > b.y0) {
+      return false;
+    }
+  }
+  return true;
+}
 
-    const subRoleTotals = new Map();
-    sorted.forEach((l) => {
-      const fl = sanitizeFlavors(l.data.flavors);
-      const grp = resolveGroupKey(fl);
-      if (HIGHLIGHT_FLAVORS.has(grp)) {
-        const rk = roleKeyFor(grp, fl);
-        subRoleTotals.set(rk, (subRoleTotals.get(rk) || 0) + 1);
+function countOverlaps(boxes, gap) {
+  let count = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j];
+      if (
+        a.x0 - gap < b.x1 &&
+        a.x1 + gap > b.x0 &&
+        a.y0 - gap < b.y1 &&
+        a.y1 + gap > b.y0
+      ) {
+        count++;
       }
-    });
+    }
+  }
+  return count;
+}
 
-    const seen = new Map();
-    const nodes = sorted.map((leaf, idx) => {
-      const flavors = sanitizeFlavors(leaf.data.flavors);
-      const groupKey = resolveGroupKey(flavors);
-      const center = flavorCenters.get(groupKey) || { x: width * 0.5, y: height * 0.5 };
+/**
+ * Separates any overlapping boxes in-place using minimum-translation-vector pushes,
+ * keeping each box inside its own vertical zone (and stage X bounds).
+ */
+function resolveOverlapsInPlace(boxes, gap, width, height, passes = 40) {
+  for (let pass = 0; pass < passes; pass++) {
+    let moved = false;
 
-      let podKey = groupKey;
-      let pod;
+    for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i];
+      for (let j = i + 1; j < boxes.length; j++) {
+        const b = boxes[j];
 
-      if (HIGHLIGHT_FLAVORS.has(groupKey)) {
-        podKey = roleKeyFor(groupKey, flavors);
-        const subIdx = seen.get(podKey) || 0;
-        seen.set(podKey, subIdx + 1);
+        const minDx = (a.side + b.side) * 0.5 + gap;
+        const minDy = (a.side + b.side) * 0.5 + gap;
+        const acx = (a.x0 + a.x1) * 0.5;
+        const acy = (a.y0 + a.y1) * 0.5;
+        const bcx = (b.x0 + b.x1) * 0.5;
+        const bcy = (b.y0 + b.y1) * 0.5;
 
-        pod = computeSweetOrBitterPod({
-          groupKey,
-          flavors,
-          center,
-          side,
-          subIdx,
-          subTotal: subRoleTotals.get(podKey) || 1,
-          pureTotal: subRoleTotals.get(`${groupKey}:pure`) || 1,
-          otherFlavor: flavors.length > 1 ? getOtherFlavor(flavors, groupKey) : null,
-          flavorCenters,
-          width,
-        });
-      } else {
-        const subIdx = seen.get(groupKey) || 0;
-        seen.set(groupKey, subIdx + 1);
-        pod = seedInCircularPod(center.x, center.y, subIdx, side);
-      }
+        const dx = bcx - acx;
+        const dy = bcy - acy;
+        const overlapX = minDx - Math.abs(dx);
+        const overlapY = minDy - Math.abs(dy);
 
-      const minX = 20 + radius;
-      const maxX = width - 20 - radius;
-      const minY = 38 + radius;
-      const maxY = height - 20 - radius;
+        if (overlapX > 0 && overlapY > 0) {
+          moved = true;
+          const sameZone = a.zone === b.zone;
+          const pushX = !sameZone || overlapX <= overlapY;
 
-      return {
-        key: leaf.data.englat,
-        groupKey,
-        podKey,
-        side,
-        collideR: radius + 3.2,
-        baseTargetX: clamp(pod.podX, minX, maxX),
-        baseTargetY: clamp(pod.podY, minY, maxY),
-        phaseX: (idx * 1.93) % (Math.PI * 2),
-        phaseY: (idx * 2.77) % (Math.PI * 2),
-        phaseOrbit: (idx * 1.17) % (Math.PI * 2),
-        freqX: 0.00085 + (idx % 7) * 0.00014,
-        freqY: 0.00078 + (idx % 5) * 0.00016,
-        x: clamp(pod.seedX, minX, maxX),
-        y: clamp(pod.seedY, minY, maxY),
-        vx: 0,
-        vy: 0,
-      };
-    });
-
-    let driftActive = false;
-
-    const podSeparationForce = (alpha) => {
-      const k = 0.38 * Math.max(alpha, 0.14);
-      for (let i = 0; i < nodes.length; i++) {
-        const a = nodes[i];
-        for (let j = i + 1; j < nodes.length; j++) {
-          const b = nodes[j];
-          if (a.podKey === b.podKey) continue;
-          const sameMacro = a.groupKey === b.groupKey;
-          const minDist = a.collideR + b.collideR + (sameMacro ? 12 : 38);
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          if (Math.abs(dx) >= minDist || Math.abs(dy) >= minDist) continue;
-          const dist = Math.hypot(dx, dy) || 1;
-          if (dist < minDist) {
-            const push = ((minDist - dist) / minDist) * (sameMacro ? k * 0.6 : k);
-            a.vx -= (dx / dist) * push;
-            a.vy -= (dy / dist) * push;
-            b.vx += (dx / dist) * push;
-            b.vy += (dy / dist) * push;
+          if (pushX) {
+            const sign = dx >= 0 ? 1 : -1;
+            const half = overlapX * 0.5 + 0.25;
+            a.x0 -= sign * half;
+            a.x1 -= sign * half;
+            b.x0 += sign * half;
+            b.x1 += sign * half;
+          } else {
+            const sign = dy >= 0 ? 1 : -1;
+            const half = overlapY * 0.5 + 0.25;
+            a.y0 -= sign * half;
+            a.y1 -= sign * half;
+            b.y0 += sign * half;
+            b.y1 += sign * half;
           }
         }
       }
-    };
-
-    const boundsAndFloatForce = () => {
-      const pad = radius + 10;
-      const now = performance.now();
-      for (const n of nodes) {
-        if (n.x < pad) n.vx += (pad - n.x) * 0.4;
-        else if (n.x > width - pad) n.vx += (width - pad - n.x) * 0.4;
-        if (n.y < pad + 22) n.vy += (pad + 22 - n.y) * 0.4;
-        else if (n.y > height - pad) n.vy += (height - pad - n.y) * 0.4;
-
-        if (driftActive) {
-          n.vx += Math.sin(now * n.freqX + n.phaseX) * 0.036 + Math.cos(now * n.freqY * 0.6 + n.phaseOrbit) * 0.018;
-          n.vy += Math.cos(now * n.freqY + n.phaseY) * 0.036 + Math.sin(now * n.freqX * 0.65 + n.phaseOrbit) * 0.018;
-        }
-      }
-    };
-
-    sim = d3
-      .forceSimulation(nodes)
-      .velocityDecay(0.58)
-      .alphaDecay(0.018)
-      .force("x", d3.forceX((d) => d.baseTargetX).strength(0.095))
-      .force("y", d3.forceY((d) => d.baseTargetY).strength(0.095))
-      .force("collide", d3.forceCollide((d) => d.collideR).strength(0.86).iterations(3))
-      .force("podGap", podSeparationForce)
-      .force("boundsAndFloat", boundsAndFloatForce)
-      .stop();
-
-    for (let i = 0; i < 240; i++) sim.tick();
-
-    // Recenter settled bounding box cleanly to the exact center of [width, height]
-    if (nodes.length) {
-      const minNX = d3.min(nodes, (n) => n.x - radius) ?? 0;
-      const maxNX = d3.max(nodes, (n) => n.x + radius) ?? width;
-      const minNY = d3.min(nodes, (n) => n.y - radius) ?? 0;
-      const maxNY = d3.max(nodes, (n) => n.y + radius) ?? height;
-      const shiftX = width * 0.5 - (minNX + maxNX) * 0.5;
-      const shiftY = height * 0.52 - (minNY + maxNY) * 0.5;
-
-      nodes.forEach((n) => {
-        n.x += shiftX;
-        n.y += shiftY;
-        n.baseTargetX += shiftX;
-        n.baseTargetY += shiftY;
-      });
     }
 
-    driftActive = true;
-    nodeByKey = new Map(nodes.map((n) => [n.key, n]));
+    for (const box of boxes) {
+      const s = box.side;
+      if (box.x0 < STAGE_PAD_X) {
+        box.x0 = STAGE_PAD_X;
+        box.x1 = STAGE_PAD_X + s;
+      } else if (box.x1 > width - STAGE_PAD_X) {
+        box.x1 = width - STAGE_PAD_X;
+        box.x0 = width - STAGE_PAD_X - s;
+      }
 
-    overlayBounds = new Map();
-    d3.group(nodes, (n) => n.groupKey).forEach((list, f) => {
-      const cx = d3.mean(list, (n) => n.x);
-      const cy = d3.mean(list, (n) => n.y);
-      const maxR = d3.max(list, (n) => Math.hypot(n.x - cx, n.y - cy) + n.side * 0.5) || 32;
-      overlayBounds.set(f, { cx, cy, r: Math.max(32, maxR + 12) });
-    });
+      const zMin = box.zoneBounds?.minY ?? STAGE_PAD_Y;
+      const zMax = box.zoneBounds?.maxY ?? height - STAGE_PAD_Y;
+      if (box.y0 < zMin) {
+        box.y0 = zMin;
+        box.y1 = zMin + s;
+      } else if (box.y1 > zMax) {
+        box.y1 = zMax;
+        box.y0 = zMax - s;
+      }
+    }
 
-    sim.on("tick", () => {
-      if (isRunning && sim.alpha() < 0.055) sim.alpha(0.055);
-      onTick?.();
-    });
+    if (!moved) break;
+  }
+}
+
+function placeStrictGroup(
+  items,
+  placed,
+  { anchorX, anchorY, dir, gap, bounds, expandedBounds, zone, horizWeight = 0.65 }
+) {
+  if (!items.length) return;
+
+  const step = Math.max(2, (d3.min(items, (d) => d.side) || 8) * 0.3);
+
+  const searchInBounds = (item, bnd) => {
+    const s = item.side;
+    const maxDx = Math.max(bnd.maxX - anchorX, anchorX - bnd.minX);
+    const maxDy = Math.max(bnd.maxY - bnd.minY, 0);
+    let bestBox = null;
+    let bestCost = Infinity;
+
+    for (let dy = 0; dy <= maxDy; dy += step) {
+      if (dy * 1.6 >= bestCost) break;
+
+      const yCandidates =
+        dir === "up"
+          ? [anchorY - dy - s]
+          : dir === "down"
+            ? [anchorY + dy]
+            : dy === 0
+              ? [anchorY - s * 0.5]
+              : [anchorY - s * 0.5 - dy, anchorY - s * 0.5 + dy];
+
+      for (const y0 of yCandidates) {
+        if (y0 < bnd.minY || y0 + s > bnd.maxY) continue;
+
+        for (let dx = 0; dx <= maxDx; dx += step) {
+          const cost = dy * 1.6 + dx * horizWeight;
+          if (cost >= bestCost) break;
+
+          const xCandidates =
+            dx === 0
+              ? [anchorX - s * 0.5]
+              : [anchorX - s * 0.5 - dx, anchorX - s * 0.5 + dx];
+
+          for (const x0 of xCandidates) {
+            if (canPlaceStrict(x0, y0, s, gap, placed, bnd)) {
+              bestCost = cost;
+              bestBox = {
+                key: item.key,
+                x0,
+                y0,
+                x1: x0 + s,
+                y1: y0 + s,
+                side: s,
+                zone,
+                zoneBounds: { minY: bounds.minY, maxY: bounds.maxY },
+              };
+              break;
+            }
+          }
+        }
+      }
+    }
+    return bestBox;
+  };
+
+  for (const item of items) {
+    let box = searchInBounds(item, bounds);
+    if (!box && expandedBounds) {
+      box = searchInBounds(item, expandedBounds);
+    }
+    if (!box) {
+      const s = item.side;
+      const y0 = clamp(
+        dir === "up" ? anchorY - s : dir === "down" ? anchorY : anchorY - s * 0.5,
+        bounds.minY,
+        Math.max(bounds.minY, bounds.maxY - s)
+      );
+      const x0 = clamp(anchorX - s * 0.5, STAGE_PAD_X, Math.max(STAGE_PAD_X, bounds.maxX - s));
+      box = {
+        key: item.key,
+        x0,
+        y0,
+        x1: x0 + s,
+        y1: y0 + s,
+        side: s,
+        zone,
+        zoneBounds: { minY: bounds.minY, maxY: bounds.maxY },
+      };
+    }
+    placed.push(box);
+  }
+}
+
+export function FlavorChart({ axesLayer }) {
+  let width = 0;
+  let height = 0;
+  let boxByKey = new Map();
+  let axisMeta = null;
+
+  function build(
+    leaves,
+    _nextWidth,
+    _cabinetHeight,
+    minVal = 1,
+    maxVal = 1,
+    cabinetCell = 14,
+    cabinetGap = 2.4
+  ) {
+    const { vw, vh } = getViewportSize();
+    width = Math.max(320, Math.min(vw * 0.9, 1799));
+    height = Math.max(320, vh * 0.8);
+    boxByKey = new Map();
+
+    const maxSpan = maxVal === minVal ? 1 : 4;
+    const comboKey = (fl) =>
+      [...fl].sort((a, b) => FLAVOR_ORDER.indexOf(a) - FLAVOR_ORDER.indexOf(b)).join("+");
+
+    const tryLayout = (scale) => {
+      const gap = Math.max(1.8, cabinetGap * scale);
+
+      const enriched = (leaves || []).map((leaf) => {
+        const flavors = sanitizeFlavors(leaf.data.flavors);
+        const span =
+          leaf.cabSpan || getGridSpan(leaf.value ?? leaf.data.count ?? 1, minVal, maxVal, maxSpan);
+        const baseCabSide = leaf.cabSide ?? Math.max(5, span * cabinetCell - cabinetGap);
+        const side = Math.max(5, baseCabSide * scale);
+        return {
+          key: leaf.data.englat,
+          nature: leaf.data.nature,
+          count: leaf.data.count || 1,
+          flavors,
+          bucket: classifyFlavorBucket(flavors),
+          span,
+          side,
+        };
+      });
+
+      const sortSquares = (list) =>
+        [...list].sort((a, b) => {
+          if (b.span !== a.span) return b.span - a.span;
+          const na = NATURE_ORDER.get(a.nature) ?? 99;
+          const nb = NATURE_ORDER.get(b.nature) ?? 99;
+          return na - nb || b.count - a.count || d3.ascending(a.key, b.key);
+        });
+
+      const bandHalfSpan = Math.min(width * 0.34, 520);
+      const axisLeft = width * 0.5 - bandHalfSpan;
+      const axisRight = width * 0.5 + bandHalfSpan;
+
+      const xScale = d3
+        .scalePoint()
+        .domain(FLAVOR_ORDER)
+        .range([axisLeft, axisRight])
+        .padding(0.14);
+
+      const colStep =
+        FLAVOR_ORDER.length > 1
+          ? (axisRight - axisLeft) / (FLAVOR_ORDER.length - 1)
+          : width * 0.2;
+
+      const fx = (f) => xScale(f) ?? width * 0.5;
+      const sweetX = fx("sweet");
+      const bitterX = fx("bitter");
+      const sbMidX = (sweetX + bitterX) * 0.5;
+
+      const midY = height * 0.54;
+      const midBandHalfH = clamp(Math.max(height * 0.11, 36), 34, height * 0.17);
+      const topBaseY = midY - midBandHalfH;
+      const botBaseY = midY + midBandHalfH;
+
+      const topBoundsBase = { minY: STAGE_PAD_Y, maxY: topBaseY - 18 };
+      const midBoundsBase = { minY: topBaseY + 3, maxY: botBaseY - 3 };
+      const botBoundsBase = { minY: botBaseY + 18, maxY: height - STAGE_PAD_Y };
+
+      const stageXBounds = { minX: STAGE_PAD_X, maxX: width - STAGE_PAD_X };
+      const placed = [];
+
+      // 1. TOP: sweet + bitter strictly between sweetX and bitterX
+      const topSbItems = sortSquares(enriched.filter((d) => d.bucket === "top-sb"));
+      const sbHalfCorridor = Math.max(24, (bitterX - sweetX) * 0.34);
+      placeStrictGroup(topSbItems, placed, {
+        anchorX: sbMidX,
+        anchorY: topBoundsBase.maxY,
+        dir: "up",
+        gap,
+        zone: "top",
+        bounds: { ...topBoundsBase, minX: sbMidX - sbHalfCorridor, maxX: sbMidX + sbHalfCorridor },
+        expandedBounds: { ...topBoundsBase, minX: sweetX + colStep * 0.12, maxX: bitterX - colStep * 0.12 },
+        horizWeight: 0.9,
+      });
+
+      // 2. TOP: pure sweet & pure bitter
+      const sweetItems = sortSquares(
+        enriched.filter((d) => d.bucket === "top-pure" && d.flavors[0] === "sweet")
+      );
+      placeStrictGroup(sweetItems, placed, {
+        anchorX: sweetX,
+        anchorY: topBoundsBase.maxY,
+        dir: "up",
+        gap,
+        zone: "top",
+        bounds: { ...topBoundsBase, minX: STAGE_PAD_X, maxX: sbMidX - 4 },
+        expandedBounds: { ...topBoundsBase, minX: STAGE_PAD_X, maxX: bitterX - 6 },
+      });
+
+      const bitterItems = sortSquares(
+        enriched.filter((d) => d.bucket === "top-pure" && d.flavors[0] === "bitter")
+      );
+      placeStrictGroup(bitterItems, placed, {
+        anchorX: bitterX,
+        anchorY: topBoundsBase.maxY,
+        dir: "up",
+        gap,
+        zone: "top",
+        bounds: { ...topBoundsBase, minX: sbMidX + 4, maxX: width - STAGE_PAD_X },
+        expandedBounds: { ...topBoundsBase, minX: sweetX + 6, maxX: width - STAGE_PAD_X },
+      });
+
+      // 3. MIDDLE: sweet-xx / bitter-xx cross-tier dual flavors
+      const midGroups = Array.from(
+        d3.group(
+          enriched.filter((d) => d.bucket === "mid-cross"),
+          (d) => comboKey(d.flavors)
+        ).entries()
+      )
+        .map(([, list]) => {
+          const fls = list[0].flavors;
+          const meanX = d3.mean(fls, fx) ?? width * 0.5;
+          const minFX = Math.min(...fls.map(fx));
+          const maxFX = Math.max(...fls.map(fx));
+          return { list: sortSquares(list), meanX, minFX, maxFX };
+        })
+        .sort((a, b) => b.list.length - a.list.length || a.meanX - b.meanX);
+
+      for (const grp of midGroups) {
+        const pad = colStep * 0.45;
+        placeStrictGroup(grp.list, placed, {
+          anchorX: grp.meanX,
+          anchorY: midY,
+          dir: "mid",
+          gap,
+          zone: "mid",
+          bounds: {
+            ...midBoundsBase,
+            minX: Math.max(STAGE_PAD_X, grp.minFX - pad),
+            maxX: Math.min(width - STAGE_PAD_X, grp.maxFX + pad),
+          },
+          expandedBounds: { ...midBoundsBase, ...stageXBounds },
+          horizWeight: 0.75,
+        });
+      }
+
+      // 4. BOTTOM: other single flavors (sour, pungent, salty)
+      const botFlavors = FLAVOR_ORDER.filter((f) => !HIGHLIGHT_FLAVORS.has(f));
+      botFlavors.forEach((flavor, idx) => {
+        const items = sortSquares(
+          enriched.filter((d) => d.bucket === "bot-pure" && d.flavors[0] === flavor)
+        );
+        if (!items.length) return;
+
+        const center = fx(flavor);
+        const prevCenter = idx > 0 ? fx(botFlavors[idx - 1]) : STAGE_PAD_X;
+        const nextCenter =
+          idx < botFlavors.length - 1 ? fx(botFlavors[idx + 1]) : width - STAGE_PAD_X;
+
+        placeStrictGroup(items, placed, {
+          anchorX: center,
+          anchorY: botBoundsBase.minY,
+          dir: "down",
+          gap,
+          zone: "bot",
+          bounds: {
+            ...botBoundsBase,
+            minX: idx === 0 ? STAGE_PAD_X : (prevCenter + center) * 0.5 + 3,
+            maxX:
+              idx === botFlavors.length - 1
+                ? width - STAGE_PAD_X
+                : (center + nextCenter) * 0.5 - 3,
+          },
+          expandedBounds: { ...botBoundsBase, ...stageXBounds },
+        });
+      });
+
+      // 5. BOTTOM: other double flavors (neither sweet nor bitter)
+      const botDoubleGroups = Array.from(
+        d3.group(
+          enriched.filter((d) => d.bucket === "bot-double"),
+          (d) => comboKey(d.flavors)
+        ).entries()
+      )
+        .map(([, list]) => {
+          const fls = list[0].flavors;
+          const meanX = d3.mean(fls, fx) ?? width * 0.5;
+          const minFX = Math.min(...fls.map(fx));
+          const maxFX = Math.max(...fls.map(fx));
+          return { list: sortSquares(list), meanX, minFX, maxFX };
+        })
+        .sort((a, b) => b.list.length - a.list.length || a.meanX - b.meanX);
+
+      for (const grp of botDoubleGroups) {
+        const pad = colStep * 0.4;
+        placeStrictGroup(grp.list, placed, {
+          anchorX: grp.meanX,
+          anchorY: botBoundsBase.minY,
+          dir: "down",
+          gap,
+          zone: "bot",
+          bounds: {
+            ...botBoundsBase,
+            minX: Math.max(STAGE_PAD_X, grp.minFX - pad),
+            maxX: Math.min(width - STAGE_PAD_X, grp.maxFX + pad),
+          },
+          expandedBounds: { ...botBoundsBase, ...stageXBounds },
+          horizWeight: 0.75,
+        });
+      }
+
+      resolveOverlapsInPlace(placed, gap, width, height, 60);
+
+      return {
+        placed,
+        gap,
+        overlaps: countOverlaps(placed, gap),
+        hasTopSb: topSbItems.length > 0,
+        sbMidX,
+        axisLeft,
+        axisRight,
+        colStep,
+        fx,
+        midY,
+        topBaseY,
+        botBaseY,
+      };
+    };
+
+    let scale = FLAVOR_SQUARE_SCALE;
+    let result = tryLayout(scale);
+    for (let attempt = 0; attempt < 6 && result.overlaps > 0; attempt++) {
+      scale *= 0.92;
+      result = tryLayout(scale);
+    }
+
+    const {
+      placed,
+      hasTopSb,
+      sbMidX,
+      axisLeft,
+      axisRight,
+      colStep,
+      fx,
+      midY,
+      topBaseY,
+      botBaseY,
+    } = result;
+
+    if (placed.length) {
+      const minX = d3.min(placed, (b) => b.x0) ?? STAGE_PAD_X;
+      const maxX = d3.max(placed, (b) => b.x1) ?? width - STAGE_PAD_X;
+      const minY = d3.min(placed, (b) => b.y0) ?? STAGE_PAD_Y;
+      const maxY = d3.max(placed, (b) => b.y1) ?? height - STAGE_PAD_Y;
+
+      const shiftX = clamp(
+        width * 0.5 - (minX + maxX) * 0.5,
+        STAGE_PAD_X - minX,
+        width - STAGE_PAD_X - maxX
+      );
+      const shiftY = clamp(
+        height * 0.5 - (minY + maxY) * 0.5,
+        STAGE_PAD_Y - minY,
+        height - STAGE_PAD_Y - maxY
+      );
+
+      for (const b of placed) {
+        boxByKey.set(b.key, {
+          x0: b.x0 + shiftX,
+          y0: b.y0 + shiftY,
+          side: b.side,
+        });
+      }
+
+      const shiftedTopY = topBaseY + shiftY;
+      const shiftedBotY = botBaseY + shiftY;
+
+      const ticks = FLAVOR_ORDER.map((flavor) => {
+        const isTop = HIGHLIGHT_FLAVORS.has(flavor);
+        return {
+          key: flavor,
+          label: flavor,
+          isHighlight: isTop,
+          showGuide: true,
+          x: fx(flavor) + shiftX,
+          y: isTop ? shiftedTopY - 4 : shiftedBotY + 13,
+        };
+      });
+
+      if (hasTopSb) {
+        ticks.push({
+          key: "sweet-bitter",
+          label: "sweet · bitter",
+          isHighlight: true,
+          showGuide: false,
+          x: sbMidX + shiftX,
+          y: shiftedTopY - 4,
+        });
+      }
+
+      axisMeta = {
+        lineLeft: clamp(axisLeft + shiftX - colStep * 0.45, STAGE_PAD_X, width - STAGE_PAD_X),
+        lineRight: clamp(axisRight + shiftX + colStep * 0.45, STAGE_PAD_X, width - STAGE_PAD_X),
+        midY: midY + shiftY,
+        topBaseY: shiftedTopY,
+        botBaseY: shiftedBotY,
+        ticks,
+      };
+    }
+
+    renderAxis();
   }
 
-  function renderClusterOverlay(flavors) {
+  function renderAxis() {
     axesLayer.selectAll("*").remove();
+    if (!axisMeta) return;
+
+    const { lineLeft, lineRight, midY, topBaseY, botBaseY, ticks } = axisMeta;
+
+    axesLayer
+      .append("line")
+      .attr("class", "flavor-axis-band-line")
+      .attr("x1", lineLeft)
+      .attr("x2", lineRight)
+      .attr("y1", topBaseY)
+      .attr("y2", topBaseY);
+
+    axesLayer
+      .append("line")
+      .attr("class", "flavor-axis-band-line")
+      .attr("x1", lineLeft)
+      .attr("x2", lineRight)
+      .attr("y1", botBaseY)
+      .attr("y2", botBaseY);
+
+    axesLayer
+      .append("text")
+      .attr("class", "flavor-midband-label")
+      .attr("x", lineLeft)
+      .attr("y", midY)
+      .text("Sweet / Bitter + Other");
+
     const groups = axesLayer
       .selectAll("g.flavor-cluster-group")
-      .data(flavors, (f) => f)
+      .data(ticks, (d) => d.key)
       .join("g")
-      .attr("class", (f) => `flavor-cluster-group${HIGHLIGHT_FLAVORS.has(f) ? " is-highlight-flavor" : ""}`);
+      .attr("class", (d) =>
+        `flavor-cluster-group${d.isHighlight ? " is-highlight-flavor" : ""}`
+      );
 
     groups
-      .append("circle")
-      .attr("class", "flavor-group-dotted-circle")
-      .attr("cx", (f) => overlayBounds.get(f)?.cx ?? 0)
-      .attr("cy", (f) => overlayBounds.get(f)?.cy ?? 0)
-      .attr("r", (f) => overlayBounds.get(f)?.r ?? 34);
+      .filter((d) => d.showGuide)
+      .append("line")
+      .attr("class", "flavor-axis-guide")
+      .attr("x1", (d) => d.x)
+      .attr("x2", (d) => d.x)
+      .attr("y1", topBaseY)
+      .attr("y2", botBaseY);
 
     groups
       .append("text")
       .attr("class", "flavor-cluster-title")
-      .attr("x", (f) => overlayBounds.get(f)?.cx ?? 0)
-      .attr("y", (f) => {
-        const b = overlayBounds.get(f);
-        return Math.max(14, (b?.cy ?? 34) - (b?.r ?? 34) - 8);
-      })
-      .text((f) => f);
-  }
-
-  function sleep() {
-    if (!sim) return;
-    isRunning = false;
-    sim.alphaTarget(0).stop();
-  }
-
-  function wake() {
-    if (isRunning || !sim) return;
-    isRunning = true;
-    sim.alpha(0.16).restart();
-  }
-
-  function destroy() {
-    sleep();
-    sim = null;
-  }
-
-  function build(leaves, nextWidth, cabinetHeight) {
-    destroy();
-    rulerLayer?.selectAll("*").remove();
-    width = nextWidth;
-    height = Math.max(cabinetHeight * 0.96, Math.min(width * 0.78, window.innerHeight * 0.86));
-
-    const present = new Set(leaves.map((d) => resolveGroupKey(d.data.flavors)));
-    const flavors = FLAVOR_ORDER.filter((f) => present.has(f));
-
-    computeBalancedCenters(flavors, leaves);
-    initSimulation(leaves);
-    renderClusterOverlay(flavors);
+      .attr("x", (d) => d.x)
+      .attr("y", (d) => d.y)
+      .text((d) => d.label);
   }
 
   return {
-    isDraggable: false,
     get width() {
       return width;
     },
@@ -294,24 +629,10 @@ export function FlavorChart({ axesLayer, rulerLayer, onTick }) {
       return height;
     },
     build,
-    getHerbBox(englat) {
-      const n = nodeByKey.get(englat);
-      return n ? { x0: n.x - n.side * 0.5, y0: n.y - n.side * 0.5, side: n.side } : null;
+    getHerbBox: (englat) => boxByKey.get(englat) || null,
+    setVisibility: (opacity) => setSvgLayerState(axesLayer, opacity, false),
+    destroy() {
+      axesLayer?.selectAll("*").remove();
     },
-    getDragNode: () => null,
-    setOpacity: (opacity) => gsap.set(axesLayer.node(), { opacity }),
-    nudge(englat, vx = 0, vy = 0) {
-      const n = nodeByKey.get(englat);
-      if (!n) return;
-      n.vx += vx;
-      n.vy += vy;
-      if (isRunning && sim) sim.alpha(Math.max(sim.alpha(), 0.08)).restart();
-    },
-    wake,
-    sleep,
-    clearRulers() {},
-    destroy,
   };
 }
-
-export const createFlavorChart = FlavorChart;

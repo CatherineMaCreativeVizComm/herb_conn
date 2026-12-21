@@ -4,7 +4,10 @@ import { URLS, FLAVOR_ORDER, natureColorScale, TEA_SMOKE_COLOR } from "../consta
 import {
   clamp,
   safeNum,
-  bindImageFallback,
+  getViewportSize,
+  setSvgLayerState,
+  syncCircleClipPaths,
+  applyClippedImage,
   sanitizeFlavors,
   normalizeNature,
   computeNatureScore,
@@ -18,12 +21,12 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
   let width = 0;
   let height = 0;
   let riseProgress = 0;
-  let flavors = [...FLAVOR_ORDER];
+  const flavors = [...FLAVOR_ORDER];
   let xScale = null;
   let yScale = null;
   let plotLeft = 0;
   let plotRight = 0;
-  let plotTop = 36;
+  const plotTop = 36;
   let plotBottom = 0;
   let colStep = 0;
   let cupY = 0;
@@ -32,7 +35,6 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
 
   function computeLayout(teas, herbFlavorsMap) {
     teaPosByKey.clear();
-
     plotLeft = clamp(width * 0.11, 76, 108);
     plotRight = Math.max(plotLeft + 160, width - Math.max(28, width * 0.04));
     plotBottom = Math.max(plotTop + 120, height - 76);
@@ -87,7 +89,16 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       ];
 
       teaPosByKey.set(d.key, { x: baseX, y: cupY, r: cupR });
-      return { ...d, x: baseX, cupY, r: cupR, color, gradId: `tea-plume-grad-${tIdx}`, flavorPoints, paddedPoints };
+      return {
+        ...d,
+        x: baseX,
+        cupY,
+        r: cupR,
+        color,
+        gradId: `tea-plume-grad-${tIdx}`,
+        flavorPoints,
+        paddedPoints,
+      };
     });
   }
 
@@ -155,10 +166,19 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       .attr("class", "ridgeline-y-row")
       .attr("transform", (f) => `translate(0, ${yScale(f)})`);
 
-    rows.append("line").attr("class", "ridgeline-flavor-guide").attr("x1", plotLeft - 14).attr("x2", plotRight + 14);
+    rows
+      .append("line")
+      .attr("class", "ridgeline-flavor-guide")
+      .attr("x1", plotLeft - 14)
+      .attr("x2", plotRight + 14);
     rows.append("text").attr("class", "ridgeline-y-flavor").attr("x", plotLeft - 20).text((f) => f);
 
-    axisGroup.append("text").attr("class", "ridgeline-axis-title").attr("x", plotLeft - 20).attr("y", 15).text("Flavors");
+    axisGroup
+      .append("text")
+      .attr("class", "ridgeline-axis-title")
+      .attr("x", plotLeft - 20)
+      .attr("y", 15)
+      .text("Flavors");
     axisGroup
       .append("text")
       .attr("class", "ridgeline-axis-title")
@@ -168,16 +188,7 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
   }
 
   function renderPlumes() {
-    defs
-      .selectAll("clipPath.ridgeline-tea-clip")
-      .data(teaPlumes, (d) => d.key)
-      .join("clipPath")
-      .attr("class", "ridgeline-tea-clip")
-      .attr("id", (_, i) => `ridgeline-tea-clip-${i}`)
-      .selectAll("circle")
-      .data((d) => [d])
-      .join("circle")
-      .attr("r", (d) => Math.max(2, d.r));
+    syncCircleClipPaths(defs, "ridgeline-tea-clip", "ridgeline-tea-clip", teaPlumes, (d) => d.r, 2);
 
     const curve = d3.curveCatmullRom.alpha(0.5);
     const areaGen = d3.area().y((p) => p.y).x0((p) => p.xLeft).x1((p) => p.xRight).curve(curve);
@@ -189,7 +200,10 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       .data(teaPlumes, (d) => d.key)
       .join((enter) => {
         const g = enter.append("g").attr("class", "ridgeline-tea-plume");
-        const body = g.append("g").attr("class", "plume-smoke-body").attr("clip-path", "url(#plumesRisingClip)");
+        const body = g
+          .append("g")
+          .attr("class", "plume-smoke-body")
+          .attr("clip-path", "url(#plumesRisingClip)");
         body.append("path").attr("class", "plume-thin-link");
         body.append("path").attr("class", "plume-halo-area");
         body.append("path").attr("class", "plume-core-area");
@@ -211,7 +225,11 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       const areaD = areaGen(d.paddedPoints);
 
       body.select(".plume-thin-link").attr("stroke", d.color).attr("d", spineGen(d.paddedPoints));
-      body.select(".plume-halo-area").attr("fill", `url(#${d.gradId})`).attr("filter", "url(#verticalSmokeBlur)").attr("d", areaD);
+      body
+        .select(".plume-halo-area")
+        .attr("fill", `url(#${d.gradId})`)
+        .attr("filter", "url(#verticalSmokeBlur)")
+        .attr("d", areaD);
       body.select(".plume-core-area").attr("fill", `url(#${d.gradId})`).attr("d", areaD);
       body.select(".plume-wisp-edge").attr("stroke", d.color).attr("d", edgeGen(d.paddedPoints));
 
@@ -228,11 +246,8 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
         .attr("transform", (p) => `translate(${p.centerX}, ${p.y})`)
         .each(function (p) {
           const active = p.share > 0.002;
-          const mg = d3.select(this);
-          mg.select(".plume-node-dot")
-            .attr("r", active ? 2.4 : 1.0)
-            .attr("fill", d.color)
-            .style("opacity", active ? 0.8 : 0.28);
+          const mg = d3.select(this).classed("is-active", active);
+          mg.select(".plume-node-dot").attr("r", active ? 2.4 : 1.0).attr("fill", d.color);
           mg.select(".plume-node-pct")
             .attr("x", p.halfW + 5)
             .text(active ? `${Math.round(p.share * 100)}%` : "");
@@ -242,18 +257,16 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       cup
         .select(".tea-circle-bg")
         .attr("r", d.r)
-        .style("stroke", natureColorScale(normalizeNature(d.teaData?.formula?.[0]?.nature)));
+        .attr("stroke", natureColorScale(normalizeNature(d.teaData?.formula?.[0]?.nature)));
 
-      const img = cup
-        .select(".tea-img")
-        .attr("href", d.teaData?.teaImg || URLS.defaultTea)
-        .attr("x", -d.r)
-        .attr("y", -d.r)
-        .attr("width", d.r * 2)
-        .attr("height", d.r * 2)
-        .attr("preserveAspectRatio", "xMidYMid slice")
-        .attr("clip-path", `url(#ridgeline-tea-clip-${i})`);
-      bindImageFallback(img.node(), URLS.defaultTea, "href");
+      applyClippedImage(
+        cup.select(".tea-img"),
+        d.teaData?.teaImg,
+        URLS.defaultTea,
+        d.r,
+        `ridgeline-tea-clip-${i}`,
+        "xMidYMid slice"
+      );
 
       const scoreStr = `${d.natureScore > 0 ? "+" : ""}${d.natureScore.toFixed(1)}`;
       g.select(".ridgeline-x-tea-label")
@@ -288,25 +301,26 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
     const smokeT = clamp(gsap.utils.mapRange(0.08, 0.98, 0, 1, riseProgress), 0, 1);
     const curTopY = gsap.utils.interpolate(bottomY, 0, smokeT);
 
-    const clipRect = defs.select("clipPath#plumesRisingClip rect").node();
-    if (clipRect) {
-      gsap.set(clipRect, { attr: { x: 0, y: curTopY, width, height: Math.max(0, bottomY - curTopY) } });
-    }
-    gsap.set(plumesGroup.selectAll("g.plume-smoke-body").nodes(), {
-      opacity: clamp(smokeT * 1.25, 0, 1),
-    });
+    defs
+      .select("clipPath#plumesRisingClip rect")
+      .attr("x", 0)
+      .attr("y", curTopY)
+      .attr("width", width)
+      .attr("height", Math.max(0, bottomY - curTopY));
+
+    plumesGroup
+      .selectAll("g.plume-smoke-body")
+      .attr("opacity", clamp(smokeT * 1.25, 0, 1));
   }
 
   function build(leaves, teas) {
-    const vw = document.documentElement.clientWidth || window.innerWidth || 1000;
-    const vh = window.innerHeight || 700;
+    const { vw, vh } = getViewportSize();
     width = Math.max(320, Math.min(vw * 0.7, 1920));
     height = Math.max(280, vh * 0.5);
 
     const herbFlavorsMap = new Map(
       (leaves || []).map((l) => [l.data?.englat, sanitizeFlavors(l.data?.flavors)])
     );
-    flavors = [...FLAVOR_ORDER];
 
     computeLayout(teas || [], herbFlavorsMap);
     ensureSmokeDefs();
@@ -316,30 +330,17 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
   }
 
   return {
-    isDraggable: false,
     get width() {
       return width;
     },
     get height() {
       return height;
     },
-    get riseProgress() {
-      return riseProgress;
-    },
     build,
     getTeaPos: (name) => teaPosByKey.get(name) || null,
     getTeaFlavorScores: (name) => teaPlumes.find((t) => t.key === name)?.scores || null,
     setVisibility(opacity, interactive) {
-      const op = safeNum(opacity, 0);
-      gsap.set(ridgelineLayer.node(), {
-        opacity: op,
-        display: op <= 0.005 ? "none" : "inline",
-        pointerEvents: interactive ? "auto" : "none",
-      });
-      gsap.set(
-        plumesGroup.selectAll("g.ridgeline-tea-plume, .ridgeline-col-hitbox").nodes(),
-        { pointerEvents: interactive ? "auto" : "none" }
-      );
+      const op = setSvgLayerState(ridgelineLayer, opacity, interactive);
       if (!interactive || op < 0.2) clearHighlight();
     },
     setRiseProgress,
@@ -359,15 +360,15 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
         .raise();
 
       const hovered = teaPlumes.find((p) => p.key === key);
-      const active = new Set((hovered?.scores || []).filter((s) => s.share > 0.002).map((s) => s.flavor));
+      const active = new Set(
+        (hovered?.scores || []).filter((s) => s.share > 0.002).map((s) => s.flavor)
+      );
       axisGroup
         .selectAll("g.ridgeline-y-row")
         .classed("is-active", (f) => active.has(f))
         .classed("is-dimmed", (f) => active.size > 0 && !active.has(f));
     },
     clearHighlight,
-    destroy() {},
+    destroy: clearHighlight,
   };
 }
-
-export const createRidgelineChart = RidgelineChart;
