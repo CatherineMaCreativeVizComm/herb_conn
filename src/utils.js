@@ -25,6 +25,24 @@ export const getViewportSize = () => ({
   vh: window.innerHeight || 700,
 });
 
+export function getStageBounds() {
+  const { vw, vh } = getViewportSize();
+  return {
+    vw,
+    vh,
+    width: Math.max(320, Math.min(vw * 0.9, 1800)),
+    height: Math.max(280, vh * 0.8),
+  };
+}
+
+/**
+ * Larger uniform diameter for circular herb photo nodes (Intro & Free Cloud),
+ * while Cabinet / Flavor / Network preserve 1x1..4x4 frequency encoding.
+ */
+export function computePhotoHerbSide(stageW, stageH) {
+  return Math.round(clamp(Math.min(stageW, stageH) * 0.064, 30, 48));
+}
+
 export const toEnvUrl = (url) =>
   url && import.meta.env?.DEV
     ? url.replace("https://multimedia.scmp.com", "/api/multimedia")
@@ -191,13 +209,17 @@ export function computeTeaFlavorProfile(tea, flavors = FLAVOR_ORDER, herbFlavors
   return { scores, shareByFlavor };
 }
 
-export function formatHerbTeaUsage(herbData, totalTeas = 0) {
+export function getHerbTeaUsagePct(herbData, totalTeas = 0) {
   const usedCount = Array.isArray(herbData?.teas)
     ? new Set(herbData.teas).size
     : herbData?.count || 0;
   const rawPct = totalTeas > 0 ? (usedCount / totalTeas) * 100 : 0;
-  const pctStr = rawPct > 0 && rawPct < 1 ? rawPct.toFixed(1) : String(Math.round(rawPct));
-  return `${pctStr}% tea use ${herbData?.englat || ""}`;
+  return rawPct > 0 && rawPct < 1 ? rawPct.toFixed(1) : String(Math.round(rawPct));
+}
+
+export function formatHerbTeaUsage(herbData, totalTeas = 0) {
+  const pctStr = getHerbTeaUsagePct(herbData, totalTeas);
+  return `${pctStr}% of tea use ${herbData?.englat || ""}`;
 }
 
 export function formatFormulaRatio(teaData) {
@@ -390,66 +412,22 @@ export function computeTooltipPosition(x0, y0, boxW, stageW, stageH, ttNode, off
   };
 }
 
-export function bindSvgPointerDrag(
-  selection,
-  { svgNode, canStartDrag, getActiveChart, getNode, getPad, getStageBounds, onDragStart, onDragMove, onDragEnd }
-) {
-  selection
-    .on("pointerdown.drag", function (e, d) {
-      if (e.button !== 0 || !canStartDrag()) return;
-      const activeChart = getActiveChart();
-      const node = getNode(d);
-      if (!activeChart || !node) return;
+export function computeDrawerTooltipAnchor(x0, y0, side, stageW, ttNode) {
+  const ttW = ttNode?.offsetWidth || 220;
+  const ttH = ttNode?.offsetHeight || 62;
+  const centerX = x0 + side * 0.5;
 
-      e.preventDefault();
-      e.stopPropagation();
-      if (this.nextSibling) this.parentNode.appendChild(this);
-      this.setPointerCapture(e.pointerId);
+  // Keep the card centered on the drawer mouth, shifting only if near left/right SVG edges
+  const clampedCenter = clamp(centerX, ttW * 0.5 + 6, Math.max(ttW * 0.5 + 6, stageW - ttW * 0.5 - 6));
+  const deltaPx = clampedCenter - centerX;
+  const shiftX = `calc(-50% + ${deltaPx.toFixed(1)}px)`;
 
-      const pt = clientToSvgPoint(svgNode, e.clientX, e.clientY);
-      this.__drag = {
-        pointerId: e.pointerId,
-        node,
-        activeChart,
-        offsetX: node.x - pt.x,
-        offsetY: node.y - pt.y,
-      };
+  // Anchor to the top rim of the square; if a top-row square leaves no headroom above 0, anchor slightly lower so it stays onscreen
+  const minTopY = Math.max(4, ttH - 12);
+  const anchorY = Math.max(y0, minTopY);
 
-      onDragStart?.();
-      node.fx = node.x;
-      node.fy = node.y;
-      activeChart.reheat();
-    })
-    .on("pointermove.drag", function (e) {
-      const st = this.__drag;
-      if (!st || e.pointerId !== st.pointerId) return;
-      e.preventDefault();
-
-      const pt = clientToSvgPoint(svgNode, e.clientX, e.clientY);
-      const pad = getPad(st.node);
-      const fallback = getStageBounds();
-      const boundW = st.activeChart.width || fallback.width;
-      const boundH = st.activeChart.height || fallback.height;
-
-      st.node.fx = clamp(pt.x + st.offsetX, pad, boundW - pad);
-      st.node.fy = clamp(pt.y + st.offsetY, pad, boundH - pad);
-      st.node.x = st.node.fx;
-      st.node.y = st.node.fy;
-      onDragMove?.();
-    })
-    .on("pointerup.drag pointercancel.drag", function (e) {
-      const st = this.__drag;
-      if (!st || e.pointerId !== st.pointerId) return;
-      if (this.hasPointerCapture(st.pointerId)) this.releasePointerCapture(st.pointerId);
-      this.__drag = null;
-
-      st.node.fx = null;
-      st.node.fy = null;
-      st.activeChart.coolDown();
-      onDragEnd?.();
-    });
+  return { x: centerX, y: anchorY, shiftX };
 }
-
 // --------------------------------------------------------------------------
 // Chart Layout Geometry (Intro Orbits & Free Cloud)
 // --------------------------------------------------------------------------
@@ -469,11 +447,11 @@ export function isFullCircleIntroTea(tea) {
 
 export function computeIntroOrbitLayout(nHerbs, herbSide, teaR, isFullCircle, maxRadius) {
   const count = Math.max(1, nHerbs);
-  const minClearance = teaR + herbSide * 0.5 + 12;
+  const minClearance = teaR + herbSide * 0.5 + 10;
 
   if (isFullCircle) {
-    const neededR = (count * (herbSide + 7)) / (Math.PI * 2);
-    const orbitR = clamp(Math.max(minClearance, neededR), minClearance, maxRadius);
+    const neededR = (count * (herbSide + 5)) / (Math.PI * 2);
+    const orbitR = clamp(Math.max(minClearance, neededR), minClearance, Math.max(minClearance, maxRadius));
     const angles = Array.from({ length: count }, (_, i) => -Math.PI * 0.5 + (i / count) * Math.PI * 2);
     return { orbitR, angles };
   }
@@ -481,8 +459,8 @@ export function computeIntroOrbitLayout(nHerbs, herbSide, teaR, isFullCircle, ma
   const sweep = (Math.PI * 5) / 6;
   const startAngle = -Math.PI * 0.5 - sweep * 0.5;
   const steps = Math.max(1, count - 1);
-  const neededR = count === 1 ? minClearance : (steps * (herbSide + 10)) / sweep;
-  const orbitR = clamp(Math.max(minClearance, neededR), minClearance, maxRadius);
+  const neededR = count === 1 ? minClearance : (steps * (herbSide + 8)) / sweep;
+  const orbitR = clamp(Math.max(minClearance, neededR), minClearance, Math.max(minClearance, maxRadius));
   const angles =
     count === 1
       ? [-Math.PI * 0.5]
@@ -491,19 +469,19 @@ export function computeIntroOrbitLayout(nHerbs, herbSide, teaR, isFullCircle, ma
   return { orbitR, angles };
 }
 
-export function computeFreeHerbCloudBoxes(leaves, stageW, stageH, carouselBottomY) {
+export function computeFreeHerbCloudBoxes(leaves, stageW, stageH, carouselBottomY, photoSide = 38) {
   const n = Math.max(1, leaves?.length || 1);
-  const side = clamp(Math.min(stageW, stageH) * 0.048, 26, 36);
+  const side = photoSide;
   const r = side * 0.5;
 
-  const padX = 14 + r;
-  const topY = carouselBottomY + 18 + r;
-  const botY = Math.max(topY + 120, stageH - 14 - r);
+  const padX = 12 + r;
+  const topY = carouselBottomY + 14 + r;
+  const botY = Math.max(topY + 100, stageH - 12 - r);
   const availH = botY - topY;
   const centerX = stageW * 0.5;
   const centerY = topY + availH * 0.5;
-  const rx = Math.max(180, stageW * 0.46);
-  const ry = Math.max(70, availH * 0.47);
+  const rx = Math.max(140, stageW * 0.45);
+  const ry = Math.max(60, availH * 0.46);
 
   const hashStr = (s) => {
     let h = 2166136261;
@@ -536,7 +514,7 @@ export function computeFreeHerbCloudBoxes(leaves, stageW, stageH, carouselBottom
       key: leaf.data.englat,
       targetX,
       targetY,
-      collideR: r + 3.2 + (h % 5) * 0.9,
+      collideR: r + 2.5 + (h % 4) * 0.7,
       x: targetX,
       y: targetY,
     };
@@ -563,7 +541,7 @@ export function computeFreeHerbCloudBoxes(leaves, stageW, stageH, carouselBottom
 }
 
 // --------------------------------------------------------------------------
-// 10-Stop Scroll Timeline & Morph Interpolation (0..9)
+// 8-Stop Scroll Timeline & Morph Interpolation (0..7, No Bridge Frames)
 // --------------------------------------------------------------------------
 
 export function resolveActiveStage(p) {
@@ -596,10 +574,6 @@ export function resolveStepHighlightSets(phase, state) {
   return { activeHerbSet, activeTeaKey, connectedHerbSet };
 }
 
-/**
- * Interpolates stage dimensions across the 10 stops:
- * 0: Intro -> 1: TeaList -> 2: Cabinet Plain -> 3: Cabinet Colored -> 4: Flavor Bricks -> 5: Network -> 6..9: Beeswarm/Ridgeline
- */
 export function interpolateStageSize(p, charts) {
   const { intro, teaList, cabinet, flavor, network, beeswarm, ridgeline } = charts;
   const stopsW = [
@@ -609,9 +583,7 @@ export function interpolateStageSize(p, charts) {
     cabinet.width,
     flavor.width,
     network.width,
-    lerp(network.width, beeswarm.width, 0.5),
     beeswarm.width,
-    lerp(beeswarm.width, ridgeline.width, 0.5),
     ridgeline.width,
   ];
   const stopsH = [
@@ -621,13 +593,11 @@ export function interpolateStageSize(p, charts) {
     cabinet.height,
     flavor.height,
     network.height,
-    lerp(network.height, beeswarm.height, 0.5),
     beeswarm.height,
-    lerp(beeswarm.height, ridgeline.height, 0.5),
     ridgeline.height,
   ];
 
-  const idx = clamp(Math.floor(p), 0, 8);
+  const idx = clamp(Math.floor(p), 0, 6);
   const t = clamp(p - idx, 0, 1);
   const width = lerp(stopsW[idx], stopsW[idx + 1], t);
   const height = lerp(stopsH[idx], stopsH[idx + 1], t);
@@ -638,11 +608,10 @@ export function interpolateStageSize(p, charts) {
 export function interpolateTeaCenter(p, teaNode, charts) {
   const bPos = charts.beeswarm.getTeaPos(teaNode.key) || teaNode;
   const rPos = charts.ridgeline.getTeaPos(teaNode.key) || bPos;
-  const midPoint = (a, b) => ({ x: lerp(a.x, b.x, 0.5), y: lerp(a.y, b.y, 0.5), r: lerp(a.r, b.r, 0.5) });
 
-  const pts = [teaNode, midPoint(teaNode, bPos), bPos, midPoint(bPos, rPos), rPos];
-  const shifted = clamp(p - 5, 0, 4);
-  const seg = clamp(Math.floor(Math.min(shifted, 3.999)), 0, 3);
+  const pts = [teaNode, bPos, rPos];
+  const shifted = clamp(p - 5, 0, 2);
+  const seg = clamp(Math.floor(Math.min(shifted, 1.999)), 0, 1);
   const t = clamp(shifted - seg, 0, 1);
 
   return {
@@ -654,7 +623,13 @@ export function interpolateTeaCenter(p, teaNode, charts) {
 
 /**
  * Piecewise herb box interpolation across stops:
- * 0 (Intro) -> 1 (Free Cloud) -> 2 (Cabinet Plain) -> 3 (Cabinet Colored) -> 4 (Flavor Bricks) -> 5 (Network) -> 6+ (Beeswarm)
+ * 0 (Intro: uniform larger photo circle)
+ * -> 1 (Free Cloud: uniform larger photo circle)
+ * -> 2 (Cabinet Plain: 1x1..4x4 frequency-encoded squares!)
+ * -> 3 (Cabinet Colored: 1x1..4x4 frequency-encoded squares!)
+ * -> 4 (Flavor Bricks: 1x1..4x4 frequency-encoded squares!)
+ * -> 5 (Network: 1x1..4x4 frequency-encoded squares!)
+ * -> 6+ (Beeswarm transition)
  */
 export function interpolateHerbBox(p, key, charts, cabinetShiftX, freeCloudBoxes) {
   const rawCab = charts.cabinet.getHerbBox(key);

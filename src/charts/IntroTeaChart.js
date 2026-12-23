@@ -3,7 +3,6 @@ import { URLS } from "../constants.js";
 import {
   clamp,
   safeNum,
-  getViewportSize,
   cloneTemplate,
   bindImageFallback,
   setSvgLayerState,
@@ -41,7 +40,7 @@ export function IntroTeaChart({ rootEl, defs, introLayer }) {
 
   let width = 0;
   let height = 0;
-  let herbSide = 28;
+  let herbSide = 38;
   let teaBoxWidth = 190;
   let teaNodes = [];
   let duplicateClones = [];
@@ -61,13 +60,12 @@ export function IntroTeaChart({ rootEl, defs, introLayer }) {
       { items: selectedTeas.slice(3, 5), yFrac: 0.72, cols: 2 },
     ].filter((r) => r.items.length > 0);
 
-    const sidePad = clamp(width * 0.06, 36, 80);
-    const usableW = Math.max(260, width - sidePad * 2);
+    const sidePad = clamp(width * 0.06, 28, 76);
+    const usableW = Math.max(240, width - sidePad * 2);
     const baseColStep = usableW / 3;
 
-    const teaR = clamp(baseColStep * 0.115, 22, 30);
-    herbSide = clamp(baseColStep * 0.11, 24, 32);
-    teaBoxWidth = clamp(baseColStep * 0.76, 150, 230);
+    const teaR = clamp(Math.min(baseColStep * 0.115, height * 0.058), 20, 32);
+    teaBoxWidth = clamp(baseColStep * 0.74, 130, 220);
     const herbR = herbSide * 0.5;
 
     rows.forEach((row) => {
@@ -78,8 +76,8 @@ export function IntroTeaChart({ rootEl, defs, introLayer }) {
         const cx = sidePad + colStep * (idxInRow + 0.5);
         const formula = tea.formula || [];
         const isFullCircle = isFullCircleIntroTea(tea);
-        const cy = isFullCircle ? baseCy : baseCy + herbSide * 0.35;
-        const maxOrbitR = Math.min(colStep * 0.35, height * 0.2);
+        const cy = isFullCircle ? baseCy : baseCy + herbSide * 0.3;
+        const maxOrbitR = Math.min(colStep * 0.36, height * 0.21);
 
         const { orbitR, angles } = computeIntroOrbitLayout(
           formula.length,
@@ -210,10 +208,10 @@ export function IntroTeaChart({ rootEl, defs, introLayer }) {
     });
   }
 
-  function build(leaves, teas, maxStageWidth, maxViewportHeight) {
-    const { vw, vh } = getViewportSize();
-    width = Math.max(360, Math.min(safeNum(maxStageWidth, vw * 0.92), vw * 0.92));
-    height = Math.max(420, Math.min(safeNum(maxViewportHeight, vh * 0.86), width * 0.7));
+  function build(leaves, teas, stageWidth, stageHeight, photoHerbSide = 38) {
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
+    herbSide = photoHerbSide;
 
     computeLayout(leaves || [], teas || []);
     renderDOM();

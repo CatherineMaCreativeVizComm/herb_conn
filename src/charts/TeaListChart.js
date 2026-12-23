@@ -1,16 +1,14 @@
 import * as d3 from "d3";
 import gsap from "gsap";
-import { URLS } from "../constants.js";
 import {
   clamp,
   safeNum,
   cloneTemplate,
   setCssVars,
-  bindImageFallback,
   clientToSvgPoint,
 } from "../utils.js";
 
-const CAROUSEL_TOP_OFFSET = 56;
+const CAROUSEL_TOP_OFFSET = 12;
 
 export function TeaListChart({ rootEl, onTeaHover, onTeaLeave }) {
   const wrapNode = rootEl.querySelector("#teaCreditsViewport");
@@ -53,9 +51,9 @@ export function TeaListChart({ rootEl, onTeaHover, onTeaLeave }) {
     stopRoll();
     rollTween?.kill();
 
-    width = safeNum(stageWidth, 1100);
-    height = safeNum(stageHeight, 660);
-    carouselW = clamp(Math.min(width * 0.88, height * 0.2 * 5), 320, 1120);
+    width = safeNum(stageWidth, 960);
+    height = safeNum(stageHeight, 560);
+    carouselW = clamp(Math.min(width * 0.88, height * 0.2 * 5), 280, 1120);
     carouselH = carouselW * 0.2;
 
     setCssVars(wrapNode, {
@@ -72,7 +70,6 @@ export function TeaListChart({ rootEl, onTeaHover, onTeaLeave }) {
       key: tea.name,
       name: tea.name,
       teaData: tea,
-      teaImg: tea.teaImg || URLS.defaultTea,
     }));
 
     const items = track
@@ -81,10 +78,7 @@ export function TeaListChart({ rootEl, onTeaHover, onTeaLeave }) {
       .join((enter) => enter.append(() => cloneTemplate(rootEl, "#teaCreditItemTpl")));
 
     items.each(function (d) {
-      const el = d3.select(this);
-      const img = el.select(".tea-credit-img").attr("src", d.teaImg).attr("alt", d.name);
-      bindImageFallback(img.node(), URLS.defaultTea, "src");
-      el.select(".tea-credit-name").text(d.name);
+      d3.select(this).select(".tea-credit-name").text(d.name);
     });
 
     const clearHoverState = () => {

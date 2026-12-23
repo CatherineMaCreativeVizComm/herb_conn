@@ -6,13 +6,12 @@ import {
 } from "../constants.js";
 import {
   clamp,
-  getViewportSize,
+  safeNum,
   getGridSpan,
   sanitizeFlavors,
   setSvgLayerState,
 } from "../utils.js";
 
-// Match cabinet square scale (1.0 = full cabinet drawer size); adaptively steps down only if needed
 const FLAVOR_SQUARE_SCALE = 1.0;
 const STAGE_PAD_X = 12;
 const STAGE_PAD_Y = 12;
@@ -77,10 +76,6 @@ function countOverlaps(boxes, gap) {
   return count;
 }
 
-/**
- * Separates any overlapping boxes in-place using minimum-translation-vector pushes,
- * keeping each box inside its own vertical zone (and stage X bounds).
- */
 function resolveOverlapsInPlace(boxes, gap, width, height, passes = 40) {
   for (let pass = 0; pass < passes; pass++) {
     let moved = false;
@@ -249,16 +244,15 @@ export function FlavorChart({ axesLayer }) {
 
   function build(
     leaves,
-    _nextWidth,
-    _cabinetHeight,
+    stageWidth,
+    stageHeight,
     minVal = 1,
     maxVal = 1,
     cabinetCell = 14,
     cabinetGap = 2.4
   ) {
-    const { vw, vh } = getViewportSize();
-    width = Math.max(320, Math.min(vw * 0.9, 1799));
-    height = Math.max(320, vh * 0.8);
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
     boxByKey = new Map();
 
     const maxSpan = maxVal === minVal ? 1 : 4;

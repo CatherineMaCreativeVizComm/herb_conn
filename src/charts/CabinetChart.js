@@ -1,6 +1,6 @@
 import * as d3 from "d3";
 import { NATURE_ORDER, CABINET_PADDING } from "../constants.js";
-import { clamp, getGridSpan } from "../utils.js";
+import { clamp, safeNum, getGridSpan } from "../utils.js";
 
 function packCabinetGrid(children, boxX, boxY, availW, availH, minVal, maxVal, gap = 2.4) {
   if (!children?.length) return;
@@ -70,7 +70,6 @@ function packCabinetGrid(children, boxX, boxY, availW, availH, minVal, maxVal, g
   const packedWidth = Math.max(0, cols * cell - effectiveGap);
   const packedHeight = Math.max(0, maxRow * cell - effectiveGap);
 
-  // Center the square block strictly in the middle of the padded inner area
   const offsetX = boxX + (availW - packedWidth) * 0.5;
   const offsetY = boxY + (availH - packedHeight) * 0.5;
 
@@ -101,11 +100,10 @@ export function CabinetChart() {
   let cabinetBounds = { x: 0, y: 0, width: 0, height: 0 };
   let backdropBox = { x: 0, y: 0, width: 0, height: 0 };
 
-  function build(herbs, nextWidth, maxViewportH, minVal, maxVal, bkAspect = 1.45) {
-    width = Math.min(nextWidth, 1440);
-    height = maxViewportH;
+  function build(herbs, stageWidth, stageHeight, minVal, maxVal, bkAspect = 1.45) {
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
 
-    // Exact rendered rectangle of tradi_cab_bk.png inside [width, height]
     const safeAspect = Number.isFinite(bkAspect) && bkAspect > 0.2 ? bkAspect : 1.45;
     let bkW = width;
     let bkH = bkW / safeAspect;
@@ -117,12 +115,11 @@ export function CabinetChart() {
     const bkY = (height - bkH) * 0.5;
     backdropBox = { x: bkX, y: bkY, width: bkW, height: bkH };
 
-    // 50px padding on desktop, scaling down smoothly only on very small viewports
-    const pad = clamp(Math.min(bkW, bkH) * 0.11, 24, CABINET_PADDING);
+    const pad = clamp(Math.min(bkW, bkH) * 0.11, 20, CABINET_PADDING);
     const innerX = bkX + pad;
     const innerY = bkY + pad;
     const innerW = Math.max(160, bkW - pad * 2);
-    const innerH = Math.max(160, bkH - pad * 4 - 5);
+    const innerH = Math.max(150, bkH - pad * 4 - 5);
 
     const root = d3
       .hierarchy({ name: "baizigui", children: herbs })

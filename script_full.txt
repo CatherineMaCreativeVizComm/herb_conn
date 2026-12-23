@@ -1,0 +1,133 @@
+Inside the herbal teapot 
+
+For generations, local herbal tea shops have brewed everyday remedies to restore Yin-Yang balance—one bowl at a time, ranging from sharply bitter to sweet. Together, they help people cope with Lingnan’s hot, humid weather.
+
+Five classic cups anchor the traditional Cantonese herbal tea menu
+
+24-Flavors 
+Ya Sei Mei / 廿四味
+Dark, intensely bitter, and built for broad heat-clearing.
+
+Five-Flower Tea 
+Ng Fa Cha / 五花茶
+A gentler floral blend for dampness.
+
+Selfheal Spike 
+Ha Fu Cho / 夏枯草
+For sore throats, dry eyes, and liver heat.
+
+Sugar Cane and Imperata
+Juk Je Mao Gan / 竹蔗茅根
+Naturally sweet and refreshing for cooling and hydration.
+
+Hemp Seed Tea
+Fo Ma Yan / 火麻仁
+Moistens dryness and aids digestion.
+
+
+
+Out of hundreds of medicinal herbs in Traditional Chinese Medicine (TCM), how do makers pick what goes together?
+Pairing a widely published Cantonese herbal tea menu with TCM databases from HKBU (Hong Kong Baptist University), PolyU (Hong Kong Polytechnic University), and BUCM (Beijing University of Chinese Medicine), we built a dataset of over 200 herbs across 146 popular teas. It maps how Cantonese herbal tea works and why Lingnan locals rely on it.
+
+
+
+
+
+Ranked across all 146 recipes, herb usage is uneven. 
+A small core leads—headed by licorice root (over 24% of recipes) and rehmannia root, followed by Japanese honeysuckle flower and chrysanthemum. 
+At the other end sit one-off specialists used once, like Tatarian aster root, white hyacinth bean, yerbadetajo herb, and zedoary rhizome.
+
+Usage of herbs in 147 herbal tea recipes
+
+
+
+In TCM, every herb has an internal "thermostat"—a spectrum from cold to warm. It describes how the body responds, not cup temperature. 
+Cold states show underactive signs (cold limbs, pale complexion, sluggish digestion, watery secretions, low energy), often reflecting low Yang or excess Yin. 
+Warm states show overactive signs (redness, heat sensation, thirst, irritability, dry stools, yellow secretions), often reflecting excess Yang or low Yin.
+
+Coloring the frequency chart by nature shows how makers tune Yin-Yang balance.
+
+Thermal nature of herbs to make 147 herbal tea recipes
+
+
+
+
+Cold and cool herbs dominate the top 20, such as rehmannia root, chrysanthemum flower, and mulberry leaf, acting like natural air conditioning against excess Yang ("heatiness").
+
+Warm herbs appear far less often—such as hawthorn fruit, Chinese date, and perilla leaf—helping warm the interior or clear blocked channels.
+
+
+
+
+Neutral "peacemakers" sit at the top. Licorice root (Gan Cao / 甘草) leads the dataset alongside neutral herbs like platycodon root and glabrous greenbrier rhizome, fitting both cooling and warming formulas.
+
+
+
+
+Flavor offers a quick clue on the tongue before effects settle in. TCM groups herbs into five main flavors: bitter, sweet (plus bland), pungent, sour (plus astringent), and salty.
+
+Sweet and bitter do the heaviest lifting. 
+Sweet herbs tonify, harmonize, and moisten—nourishing Yin and fluids when cool/cold (such as lalang grass rhizome, lily bulb), supporting Yang when warm (such as milkvetch root, millet sprout), or staying mild when neutral (such as hemp seed, licorice root). 
+
+Bitter herbs drain, descend, and dry—clearing heat and dampness when cool/cold (Chinese cork-tree, gentian), staying gentle when neutral (ficus beaded roots, lotus leaf), or drying cold-damp when warm (bitter apricot seed, magnolia flower).
+
+Supporting flavors narrow the job: pungent herbs disperse and move circulation, sour/astringent herbs lock in fluids, and salty herbs soften hardness and guide action downward. 
+
+
+Flavor of herbs to make 147 herbal tea recipes
+
+
+
+Many herbs multitask across flavors.
+Tree peony bark vents surface heat while draining internal heat; chrysanthemum and dandelion blend sweet and bitter; medicine terminalia fruit pairs astringency with throat-heat relief; immature orange fruit eases bloating; and Cherokee rose fruit anchors fluids and essence.
+
+
+
+
+
+Mapping every tea to its raw herbs shows how unevenly recipes are built. 
+Most everyday herbal teas blend just three to six herbs aimed at a single complaint—such as coltsfoot-loquat tea, ginseng-ophiopogon tea, and summer heat-clearing tea.
+
+Other cups pull far more lines. Because street-side and household teas are usually self-selected rather than tailored by a practitioner to one patient, multi-herb formulas cast a wider net.
+
+24-Flavors packs over two dozen cooling, damp-draining ingredients (including honeysuckle flower, peppermint, and dandelion) for general heatiness and fatigue. 
+
+Wushicha gathers nearly twenty warming, aromatic, and digestive herbs (including medicated leaven, Dahurian angelica root, and licorice) for "summer colds" from rain or air-conditioning. 
+
+Guiling, Cold & Cough, and Wanglaoji sit in that same broad tier for damp-clearing, respiratory relief, and all-purpose summer cooling.
+
+
+
+
+Ingredients and flavors only tell half the story—dosage matters. Every pot follows a classic TCM art of balance, Jun-Chen-Zuo-Shi (君臣佐使).
+
+Lead (Jun, heaviest share), Helper (Chen, medium reinforcement), Balancer (Zuo, milder/slightly warm restraint), and Harmonizer (Shi, light finishing touch).
+
+To compare each recipe's overall thermal pull, we first calculate the proportion of herbs in the formula, score each herb's nature (from -3 for cold to +2 for warm), and weight those scores by recipe share to get a Nature Score. 
+
+Laid out from coldest to warmest, most teas sit on the cooling side—confirming the core idea of traditional Cantonese herbal tea, or liangcha ("cooling tea").
+
+People often assume a cooling tea only works if it is freezing cold. Yet looking closer at the donut rings, a practical rule holds: almost no tea is 100% cold. Even strong cooling formulas keep buffering herbs.
+
+For instance, 24-Flavors uses dried tangerine peel, ginkgo seed, and prepared rehmannia to temper bitterness and anchor Yin; Wushicha uses perilla leaf, atractylodes, medicated leaven, and Dahurian angelica for surface chills and digestion; Cold & Fever Tea uses small centipeda and Heat-Clearing Xiaohong Tea uses safflower for circulation.
+
+Warm outliers like Fresh Orange Bloating-Relief Tea, Tangerine-Peel Cooling Tea, and Osmanthus Sweet Tea are mostly consumed in winter. In Lingnan's damp, chilly winters, warmer formulas help warm the interior, dispel cold, counter dampness, support Yang, and adapt to seasonal shifts.
+
+By contrast, heavily cold brews—such as Siegesbeckia-Wolfberry Root Tea, Shuiweng Flower Tea, and Xihuangcao Tea—call for caution, and are generally advised to be avoided by pregnant women, children or older adults with weaker constitutions, and people with cold-deficiency stomachs or chronic diarrhea.
+
+
+
+
+
+
+To see how mixed herbal brews work in practice, we map the flavor proportion of each recipe by weighting its ingredients and each herb's assigned flavors—building a flavor ribbon for every tea and coloring each ribbon by its Nature Score.
+
+The chart puts a classic Cantonese saying to the test: liang yao ku kou (良藥苦口, "good medicine tastes bitter"). Because most brews lean cool or cold, bitter notes show up often to clear heat, drain dampness, and calm "heatiness" (Yang) flare-ups.
+
+Yet the saying is only half right. Pure-bitter cups are rare—chasing maximum bitterness without true heat can strain digestion and sap energy. Real recipes braid multiple flavors together to target overlapping symptoms, protect fluids, and keep the formula easy to tolerate.
+
+Cooling, mostly bitter teas target sharp heat with sweet notes softening the edge and pungent/astringent herbs steering relief; cooling, mostly sweet blends focus on hydration and mild heat. 
+
+On the warmer side, mostly bitter formulas tackle stubborn cold-dampness and stagnation with sweet buffers and aromatic/pungent movement, while mostly sweet warming teas rebuild energy and center warmth. 
+
+Neutral, multi-flavor teas sit in between, offering milder, everyday balance.

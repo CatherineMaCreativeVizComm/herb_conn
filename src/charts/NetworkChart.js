@@ -10,7 +10,6 @@ import {
 import {
   clamp,
   safeNum,
-  getViewportSize,
   setSvgLayerState,
   syncCircleClipPaths,
   applyClippedImage,
@@ -23,7 +22,7 @@ const BASE_IMG_RADIUS = 10.5;
 const DONUT_GAP = 1;
 const BASE_DONUT_THICKNESS = 9;
 
-export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLeave, bindDrag }) {
+export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLeave }) {
   const simCtrl = createSimController();
   const axisGroup = beeswarmLayer.append("g").attr("class", "beeswarm-axis-group");
   const guideGroup = beeswarmLayer.append("g").attr("class", "beeswarm-hover-guide");
@@ -48,7 +47,7 @@ export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLea
   }
 
   function initSimulation(teas, leaves) {
-    const sizeScale = clamp(width / 1000, 0.78, 1.05);
+    const sizeScale = clamp(Math.min(width / 1000, height / 520), 0.72, 1.08);
     const imgR = BASE_IMG_RADIUS * sizeScale;
     const outerR = imgR + DONUT_GAP + BASE_DONUT_THICKNESS * sizeScale;
 
@@ -74,12 +73,11 @@ export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLea
 
     const minX = outerR + 12;
     const maxX = width - outerR - 12;
-    const minY = outerR + 20;
+    const minY = outerR + 18;
     const maxY = axisY - outerR - 12;
 
     const boundsForce = () => {
       for (const n of teaNodes) {
-        if (n.fx != null || n.fy != null) continue;
         if (n.x < minX) n.vx += (minX - n.x) * 0.5;
         else if (n.x > maxX) n.vx -= (n.x - maxX) * 0.5;
         if (n.y < minY) n.vy += (minY - n.y) * 0.5;
@@ -134,7 +132,7 @@ export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLea
       .attr("class", "beeswarm-zero-line")
       .attr("x1", zeroX)
       .attr("x2", zeroX)
-      .attr("y1", 24)
+      .attr("y1", 20)
       .attr("y2", axisY);
 
     axisGroup
@@ -241,25 +239,19 @@ export function NetworkChart({ defs, beeswarmLayer, onTick, onTeaHover, onTeaLea
         onTeaHover?.(this, d, event);
       })
       .on("mouseleave", () => onTeaLeave?.());
-
-    bindDrag?.(donutGroups, { getNode: (d) => d, getPad: (node) => node.r + 8 });
   }
 
-  function build(leaves, teas, maxNetWidth, maxViewportHeight) {
+  function build(leaves, teas, stageWidth, stageHeight) {
     simCtrl.destroy();
 
-    const { vw, vh } = getViewportSize();
-    const candidateW = Math.min(safeNum(maxNetWidth, vw * 0.9), vw * 0.9);
-    const maxWFromVh = safeNum(maxViewportHeight, vh * 0.9) / 0.6;
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
 
-    width = Math.max(280, safeNum(Math.min(candidateW, maxWFromVh), 600));
-    height = width * 0.6;
-
-    const plotPad = Math.max(48, width * 0.065);
+    const plotPad = clamp(width * 0.06, 36, 84);
     const plotLeft = plotPad;
     const plotRight = width - plotPad;
     centerY = height * 0.46;
-    axisY = height - 44;
+    axisY = height - 42;
 
     xScale = d3
       .scaleLinear()

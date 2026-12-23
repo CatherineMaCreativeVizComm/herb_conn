@@ -48,25 +48,22 @@ export const TEA_SMOKE_COLOR = d3
 export const FLAVOR_ORDER = ["sour", "sweet", "bitter", "pungent", "salty"];
 export const HIGHLIGHT_FLAVORS = new Set(["sweet", "bitter"]);
 
-export const FLAVOR_4_3_POSITIONS = {
-  sweet:   { x: 0.27, y: 0.27 },
-  bitter:  { x: 0.73, y: 0.27 },
-  sour:    { x: 0.18, y: 0.76 },
-  salty:   { x: 0.50, y: 0.80 },
-  pungent: { x: 0.82, y: 0.76 },
-};
-
 export const GOLDEN_ANGLE = 2.399963229728653;
-export const MAX_MORPH_P = 9;
+export const MAX_MORPH_P = 7;
 
 export const PHASE_TO_BOX_ID = {
   f1_top: "frame1TopBox",
   f_tealist_top: "frameTeaListTopBox",
   between_cloud_cabinet: "frameBetweenFlavorCabinetBox",
+  between_cloud_cabinet_2: "frameBetweenFlavorCabinetExtraBox",
   f3_top: "frame3TopBox",
   f3_top20: "frame3Top20Box",
+  f3_between_20_1: "frame3Between20And1Box",
   f3_top1: "frame3Top1Box",
+  between_cabinet_flavor: "frameBetweenCabinetFlavorBox",
   f2_top: "frame2TopBox",
+  f2_mid_1: "frame2Mid1Box",
+  f2_mid_2: "frame2Mid2Box",
   f2_sweet_bitter: "frame2SweetBitterBox",
   f4_top: "frame4TopBox",
   f4_tea_141: "frame4Tea141Box",
@@ -74,8 +71,13 @@ export const PHASE_TO_BOX_ID = {
   between_network_donut: "frameBetweenNetworkDonutBox",
   f5_top: "frame5TopBox",
   f5_tea_141: "frame5Tea141Box",
+  f5_extra_1: "frame5Extra1Box",
+  f5_extra_2: "frame5Extra2Box",
   between_donut_ribbon: "frameBetweenDonutRibbonBox",
   f6_top: "frame6TopBox",
+  f6_extra_1: "frame6Extra1Box",
+  f6_extra_2: "frame6Extra2Box",
+  f6_extra_3: "frame6Extra3Box",
 };
 
 export const STAGE_WINDOWS = [
@@ -85,8 +87,6 @@ export const STAGE_WINDOWS = [
   { name: "cabinet", min: 2.75, max: 3.25 },
   { name: "flavor", min: 3.75, max: 4.25 },
   { name: "network", min: 4.75, max: 5.25 },
-  { name: "betweenNetworkDonut", min: 5.75, max: 6.25 },
-  { name: "beeswarm", min: 6.75, max: 7.25 },
-  { name: "betweenDonutRibbon", min: 7.75, max: 8.25 },
-  { name: "ridgeline", min: 8.75, max: 9.1 },
+  { name: "beeswarm", min: 5.75, max: 6.25 },
+  { name: "ridgeline", min: 6.75, max: 7.1 },
 ];

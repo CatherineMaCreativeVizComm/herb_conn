@@ -44,11 +44,11 @@ export function CircleNetworkChart({ linksLayer }) {
     const origCx = (minX + maxX) * 0.5;
     const origCy = (minY + maxY) * 0.5;
 
-    const topClearY = carouselBottomY + 22;
-    const availH = Math.max(200, height - topClearY - 12);
-    const availW = Math.max(260, width - 36);
+    const topClearY = carouselBottomY + 18;
+    const availH = Math.max(160, height - topClearY - 12);
+    const availW = Math.max(240, width - 32);
 
-    // Rigid translation/fit only: preserves exact flavor-chart square sizes and spacing
+    // Rigid proportional fit: preserves relative 1x1..4x4 square sizes & spacing
     const scale = Math.min(1, availW / srcW, availH / srcH);
     const targetCx = width * 0.5;
     const targetCy = topClearY + availH * 0.5;
@@ -148,9 +148,9 @@ export function CircleNetworkChart({ linksLayer }) {
     linksLayer?.selectAll("path.tea-herb-link").remove();
   }
 
-  function build(leaves, teas, stageWidth, stageHeight, carouselBottomY = 180, flavorChart = null) {
-    width = Math.max(320, safeNum(stageWidth, 1100));
-    height = Math.max(380, safeNum(stageHeight, 660));
+  function build(leaves, teas, stageWidth, stageHeight, carouselBottomY = 140, flavorChart = null) {
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
     linksLayer?.selectAll("*").remove();
     computeFlavorNetworkLayout(leaves, teas, flavorChart, carouselBottomY);
   }

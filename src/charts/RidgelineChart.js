@@ -4,7 +4,6 @@ import { URLS, FLAVOR_ORDER, natureColorScale, TEA_SMOKE_COLOR } from "../consta
 import {
   clamp,
   safeNum,
-  getViewportSize,
   setSvgLayerState,
   syncCircleClipPaths,
   applyClippedImage,
@@ -26,7 +25,7 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
   let yScale = null;
   let plotLeft = 0;
   let plotRight = 0;
-  const plotTop = 36;
+  const plotTop = 42;
   let plotBottom = 0;
   let colStep = 0;
   let cupY = 0;
@@ -35,9 +34,9 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
 
   function computeLayout(teas, herbFlavorsMap) {
     teaPosByKey.clear();
-    plotLeft = clamp(width * 0.11, 76, 108);
-    plotRight = Math.max(plotLeft + 160, width - Math.max(28, width * 0.04));
-    plotBottom = Math.max(plotTop + 120, height - 76);
+    plotLeft = clamp(width * 0.09, 68, 112);
+    plotRight = Math.max(plotLeft + 160, width - Math.max(24, width * 0.04));
+    plotBottom = Math.max(plotTop + 120, height - 86);
 
     const enriched = teas
       .map((tea) => ({
@@ -63,7 +62,7 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       .scalePow()
       .exponent(0.68)
       .domain([0, maxShare])
-      .range([0.55, clamp(colStep * 1.45, 20, 54)]);
+      .range([0.55, clamp(colStep * 1.45, 18, 54)]);
 
     const topWispLen = Math.min(20, ((plotBottom - plotTop) / Math.max(1, flavors.length - 1)) * 0.55);
 
@@ -80,7 +79,7 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
         return { flavor, y, centerX, xLeft: centerX - halfW, xRight: centerX + halfW, share, halfW };
       });
 
-      const topY = Math.max(8, (flavorPoints[0]?.y ?? plotTop) - topWispLen);
+      const topY = Math.max(10, (flavorPoints[0]?.y ?? plotTop) - topWispLen);
       const botY = cupY - cupR - 1;
       const paddedPoints = [
         { y: topY, centerX: baseX, xLeft: baseX - 0.4, xRight: baseX + 0.4 },
@@ -177,13 +176,14 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       .append("text")
       .attr("class", "ridgeline-axis-title")
       .attr("x", plotLeft - 20)
-      .attr("y", 15)
+      .attr("y", 18)
       .text("Flavors");
     axisGroup
       .append("text")
       .attr("class", "ridgeline-axis-title")
       .attr("x", (plotLeft + plotRight) * 0.5)
-      .attr("y", 15)
+      .attr("y", 18)
+      .attr("text-anchor", "middle")
       .text("Tea Flavor Smoke Plumes (Cold → Warm by Nature Score)");
   }
 
@@ -313,10 +313,9 @@ export function RidgelineChart({ defs, ridgelineLayer, onTeaHover, onTeaLeave })
       .attr("opacity", clamp(smokeT * 1.25, 0, 1));
   }
 
-  function build(leaves, teas) {
-    const { vw, vh } = getViewportSize();
-    width = Math.max(320, Math.min(vw * 0.7, 1920));
-    height = Math.max(280, vh * 0.5);
+  function build(leaves, teas, stageWidth, stageHeight) {
+    width = Math.max(320, safeNum(stageWidth, 960));
+    height = Math.max(280, safeNum(stageHeight, 560));
 
     const herbFlavorsMap = new Map(
       (leaves || []).map((l) => [l.data?.englat, sanitizeFlavors(l.data?.flavors)])
