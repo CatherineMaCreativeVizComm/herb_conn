@@ -1,13 +1,31 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <!-- <link rel="icon" type="image/svg+xml" href="/favicon.svg" /> -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>herbconn</title>
-  </head>
-  <body>
-    <herbconn-vis></herbconn-vis>
-    <script type="module" src="/src/herbconn.js"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cantonese Herbal Tea — Scrollytelling</title>
+
+  <!-- Load Roboto in the outer document so Shadow DOM inherits it -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100..900;1,100..900&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e5d6be;
+    }
+  </style>
+</head>
+<body>
+  <!-- Your Web Component -->
+  <herbconn-vis></herbconn-vis>
+
+  <!-- Load the component entry module -->
+  <script type="module" src="/src/herbconn.js"></script>
+</body>
 </html>
